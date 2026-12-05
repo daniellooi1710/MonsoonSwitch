@@ -143,11 +143,9 @@ def _reserve(available: dict[str, int], required: dict[str, int]) -> None:
         available[key] -= quantity
 
 
-class IncidentWorkflow:
-    def __init__(
-        self, scenario: Scenario, db_path: str | Path = ":memory:", *,
-        checker: Callable[[PlanningSnapshot, ApprovalPlan], CheckResult] | None = None,
-    ):
+class SnapshotBuilder:
+    def __init__(self, scenario: Scenario, scenario_id: str):
+        self._scenario_id = scenario_id
         self._scenario = Scenario.model_validate_json(scenario.model_dump_json())
         self._orders = {order.order_id: order for order in self._scenario.orders}
         self._trips = {(trip.order_id, trip.trip_id): trip for trip in self._scenario.trip_options}
@@ -158,65 +156,6 @@ class IncidentWorkflow:
         self._capacity = {f"trip:{trip_id}": 1 for _, trip_id in self._trips}
         self._capacity.update(self._scenario.capacities)
         _reserve(self._capacity, self._scenario.prior_reservations)
-        self._checker = checker
-
-        self._lock = RLock()
-        self._db = sqlite3.connect(db_path, isolation_level=None, check_same_thread=False)
-        try:
-            with self._write():
-                self._db.execute("CREATE TABLE IF NOT EXISTS scenario (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
-                self._db.execute("CREATE TABLE IF NOT EXISTS snapshots (version INTEGER PRIMARY KEY, state TEXT NOT NULL)")
-                self._db.execute("CREATE TABLE IF NOT EXISTS workflow_identity (id INTEGER PRIMARY KEY, value TEXT NOT NULL)")
-                self._db.execute("INSERT OR IGNORE INTO workflow_identity VALUES (1, ?)", (uuid4().hex,))
-                self._scenario_id = self._db.execute("SELECT value FROM workflow_identity WHERE id = 1").fetchone()[0]
-                self._db.execute("CREATE TABLE IF NOT EXISTS approved_plans (plan_id TEXT PRIMARY KEY, record TEXT NOT NULL)")
-                payload = json.dumps(self._scenario.model_dump(mode="json"), sort_keys=True)
-                stored = self._db.execute("SELECT payload FROM scenario WHERE id = 1").fetchone()
-                if stored is None:
-                    self._db.execute("INSERT INTO scenario VALUES (1, ?)", (payload,))
-                    self._save(1, _State(current_minute=self._scenario.start_minute))
-                elif stored[0] != payload:
-                    self._upgrade_fixture(stored[0], payload)
-        except BaseException:
-            self._db.close()
-            raise
-
-    def _upgrade_fixture(self, previous_payload: str, current_payload: str) -> None:
-        previous = json.loads(previous_payload)
-        for entry in previous["orders"]:
-            order = self._orders.get(entry["order_id"])
-            if order is not None:
-                entry.setdefault("mandatory", order.mandatory)
-                entry.setdefault("unassigned_cost_rm", order.unassigned_cost_rm)
-        for entry in previous["trip_options"]:
-            trip = self._trips.get((entry["order_id"], entry["trip_id"]))
-            if trip is not None:
-                entry.setdefault("cost_rm", trip.cost_rm)
-        if Scenario.model_validate(previous) != self._scenario:
-            raise WorkflowError("This SQLite database belongs to a different scenario.")
-        self._db.execute("UPDATE scenario SET payload = ? WHERE id = 1", (current_payload,))
-
-    @contextmanager
-    def _write(self) -> Iterator[None]:
-        # BEGIN IMMEDIATE serializes version checks and writes across database connections.
-        with self._lock, self._db:
-            self._db.execute("BEGIN IMMEDIATE")
-            yield
-
-    def close(self) -> None:
-        with self._lock:
-            self._db.close()
-
-    def _load(self) -> tuple[int, _State]:
-        version, payload = self._db.execute(
-            "SELECT version, state FROM snapshots ORDER BY version DESC LIMIT 1"
-        ).fetchone()
-        return version, _State.model_validate_json(payload)
-
-    def _save(self, version: int, state: _State) -> PlanningSnapshot:
-        snapshot = self._snapshot(version, state)
-        self._db.execute("INSERT INTO snapshots VALUES (?, ?)", (version, state.model_dump_json()))
-        return snapshot
 
     def _updated_orders(self, changes: tuple[ConfirmedChange, ...]) -> dict[str, Order]:
         orders = self._orders.copy()
@@ -285,6 +224,77 @@ class IncidentWorkflow:
             trip for trip in snapshot.candidate_trips
             if trip.order_id not in fixed_ids and not trip_blockers(snapshot, trip, available)
         )}, deep=True)
+
+
+class SQLiteWorkflow:
+    @contextmanager
+    def _write(self) -> Iterator[None]:
+        # BEGIN IMMEDIATE serializes version checks and writes across database connections.
+        with self._lock, self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            yield
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+
+class IncidentWorkflow(SnapshotBuilder, SQLiteWorkflow):
+    def __init__(
+        self, scenario: Scenario, db_path: str | Path = ":memory:", *,
+        checker: Callable[[PlanningSnapshot, ApprovalPlan], CheckResult] | None = None,
+    ):
+        super().__init__(scenario, "")
+        self._checker = checker
+
+        self._lock = RLock()
+        self._db = sqlite3.connect(db_path, isolation_level=None, check_same_thread=False)
+        try:
+            with self._write():
+                if self._db.execute("SELECT 1 FROM sqlite_master WHERE name='day_identity'").fetchone():
+                    raise WorkflowError("This SQLite database belongs to a different scenario.")
+                self._db.execute("CREATE TABLE IF NOT EXISTS scenario (id INTEGER PRIMARY KEY, payload TEXT NOT NULL)")
+                self._db.execute("CREATE TABLE IF NOT EXISTS snapshots (version INTEGER PRIMARY KEY, state TEXT NOT NULL)")
+                self._db.execute("CREATE TABLE IF NOT EXISTS workflow_identity (id INTEGER PRIMARY KEY, value TEXT NOT NULL)")
+                self._db.execute("INSERT OR IGNORE INTO workflow_identity VALUES (1, ?)", (uuid4().hex,))
+                self._scenario_id = self._db.execute("SELECT value FROM workflow_identity WHERE id = 1").fetchone()[0]
+                self._db.execute("CREATE TABLE IF NOT EXISTS approved_plans (plan_id TEXT PRIMARY KEY, record TEXT NOT NULL)")
+                payload = json.dumps(self._scenario.model_dump(mode="json"), sort_keys=True)
+                stored = self._db.execute("SELECT payload FROM scenario WHERE id = 1").fetchone()
+                if stored is None:
+                    self._db.execute("INSERT INTO scenario VALUES (1, ?)", (payload,))
+                    self._save(1, _State(current_minute=self._scenario.start_minute))
+                elif stored[0] != payload:
+                    self._upgrade_fixture(stored[0], payload)
+        except BaseException:
+            self._db.close()
+            raise
+
+    def _upgrade_fixture(self, previous_payload: str, current_payload: str) -> None:
+        previous = json.loads(previous_payload)
+        for entry in previous["orders"]:
+            order = self._orders.get(entry["order_id"])
+            if order is not None:
+                entry.setdefault("mandatory", order.mandatory)
+                entry.setdefault("unassigned_cost_rm", order.unassigned_cost_rm)
+        for entry in previous["trip_options"]:
+            trip = self._trips.get((entry["order_id"], entry["trip_id"]))
+            if trip is not None:
+                entry.setdefault("cost_rm", trip.cost_rm)
+        if Scenario.model_validate(previous) != self._scenario:
+            raise WorkflowError("This SQLite database belongs to a different scenario.")
+        self._db.execute("UPDATE scenario SET payload = ? WHERE id = 1", (current_payload,))
+
+    def _load(self) -> tuple[int, _State]:
+        version, payload = self._db.execute(
+            "SELECT version, state FROM snapshots ORDER BY version DESC LIMIT 1"
+        ).fetchone()
+        return version, _State.model_validate_json(payload)
+
+    def _save(self, version: int, state: _State) -> PlanningSnapshot:
+        snapshot = self._snapshot(version, state)
+        self._db.execute("INSERT INTO snapshots VALUES (?, ?)", (version, state.model_dump_json()))
+        return snapshot
 
     def current_snapshot(self) -> PlanningSnapshot:
         with self._lock:

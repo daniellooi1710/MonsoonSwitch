@@ -69,7 +69,10 @@ def _scenario(source: dict) -> Scenario:
             order_id=trip["order"], trip_id=trip_id, hub_id=trip["hub"], truck_id=trip["truck"], gate_id=trip.get("gate"),
             start_minute=trip["start"], departure_minute=trip["depart"], arrival_minute=trip["arrive"],
             inbound_minute=trip["start"], return_access_minute=trip["end"],
-            available_from=trip.get("available_from", 0), static_issue=trip_issue(physical, physical_trip),
+            available_from=trip.get("available_from", 0), static_issue=(
+                trip_issue(source, trip, fixed=source.get("fixed_assignments", {}).get(trip["order"]) == trip_id)
+                if source.get("name") == "dispatch_day" else trip_issue(physical, physical_trip)
+            ),
             requires_confirmed_reopening=trip.get("requires_confirmed_reopening", False),
             reservations=resources(trip, order["sku"]), cost_rm=order_ledger(order, trip)["loss"],
         ))
@@ -126,15 +129,27 @@ def _workflow_plan(source, snapshot, native, strategy) -> PlanResult:
         snapshot_version=snapshot.version, scenario_id=snapshot.scenario_id, strategy=strategy,
         status=native.get("planning", {}).get("status", "feasible").upper(),
         assignments=tuple(assignments), skipped_order_ids=tuple(skipped), ledger_rm=native.get("ledger"),
+        decision_evidence={key: row["reasons"] for key, row in native["orders"].items() if row.get("reasons")},
         totals=PlanTotals(total_cost_rm=native["total_cost"], new_assignment_cost_rm=new_cost,
                           on_time=on_time, late=len(assignments) - on_time, unassigned=len(skipped),
                           mandatory_misses=misses),
     )
 
 
-class SharedDispatch(IncidentWorkflow):
+class SharedDispatch:
     """Use one shared fixture per SQLite store. Start before the first incident."""
 
+    def __new__(cls, dataset="main", *args, **kwargs):
+        if cls is SharedDispatch:
+            if dataset == "dispatch_day":
+                from .day_store import DispatchDay
+
+                return object.__new__(DispatchDay)
+            return object.__new__(FixtureDispatch)
+        return object.__new__(cls)
+
+
+class FixtureDispatch(IncidentWorkflow, SharedDispatch):
     def __init__(
         self, dataset: Literal["micro", "smoke", "main"] = "main", db_path: str | Path = ":memory:",
         *, seed: int = DEFAULT_SEED,

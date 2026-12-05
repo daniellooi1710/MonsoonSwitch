@@ -97,6 +97,8 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
     """Materialise a scripted checkpoint. At an approval minute default to its preview."""
     snap = opening_dispatch_day()
     snap.update(minute=minute, events=[], fixed_assignments={}, approval_records={}, history={}, trips={},
+    snap = _read("dispatch_day.json")
+    snap.update(minute=minute, events=[], fixed_assignments={}, history={}, trips={},
                 operations=[], replenishments=[], original_assignments={})
     snap["orders"] = {
         key: {**snap["customers"][row["customer"]], **row, "late_allowed": False}
@@ -111,6 +113,7 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
             raise ValueError(f"Conflicting event {event['id']}")
         by_id[event["id"]] = event
     for event in sorted(by_id.values(), key=lambda e: e["reported_minute"]):
+    for event in sorted(script, key=lambda e: e["reported_minute"]):
         if event["reported_minute"] > minute:
             continue
         kind = event["kind"]
@@ -150,6 +153,10 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
                   ("servicing", trip["arrive"]), ("delivered", trip["service_end"])]
         for status, since in phases:
             if since <= minute:
+        phases = [("approved", None), ("loading", trip["start"]), ("in_transit", trip["depart"]),
+                  ("servicing", trip["arrive"]), ("delivered", trip["service_end"])]
+        for status, since in phases:
+            if since is None or since <= minute:
                 snap["history"][key] = {"status": status, "trip_id": trip_id, "minute": since}
     return snap
 

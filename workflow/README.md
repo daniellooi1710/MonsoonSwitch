@@ -110,3 +110,84 @@ Run from the repository root.
 ```
 
 The micro run moves from seven eligible options to four at 08:20. The simulated closure costs are RM75 greedy and RM53 CP-SAT. The 10:35 what-if adds `A-L-recovery` while SQLite stays at the approved version. Confirming restored access retains U on `D-U` and F on `B-F`, adding L for RM6 and bringing cohort loss to RM44. The main seed-2026 full closure yields RM5,191 greedy and RM5,174 CP-SAT. `workflow/test_shared.py` also exercises partial gate closure, stale approval and rejection of a changed financial ledger. The `--live` command uses the configured API environment for extraction and a model-selected tool trace.
+
+## Playable dispatch day
+
+`SharedDispatch("dispatch_day", db_path)` opens the day at minute 480 or resumes its SQLite run. Verification supplies the opening fixture through `data.load_scenario("dispatch_day", 2026)` and the reports through `data.dispatch_day_script()`. Run `.\.venv\Scripts\python.exe -m pytest -q workflow/test_dispatch_day.py` to exercise the production fixture, workflow, both planners and independent checker.
+
+### Dispatcher's rehearsal
+
+```python
+from contextlib import closing
+from workflow import SharedDispatch
+
+def approve_displayed(day, minute):
+    view = day.advance_to(minute)
+    pair = day.compare_plans(view, "mandatory_first")
+    if pair.errors:
+        raise RuntimeError(pair.errors)
+    return day.approve_plan(pair.optimized, view.version)
+
+def confirm_report(day, minute, event_id):
+    view = day.advance_to(minute)
+    report = day.pending_reports(view)[event_id]
+    return day.confirm_change(report, expected_version=view.version, snapshot=view)
+
+with closing(SharedDispatch("dispatch_day", "dispatch.sqlite")) as day:
+    confirm_report(day, 500, "close-a2")
+    confirm_report(day, 515, "withdraw-milk")
+    approve_displayed(day, 518)
+    view = day.advance_to(565)
+    consent = day.pending_reports(view)["grocer-consent"]
+    preview = day.preview_change(consent, snapshot=view)
+    projected = day.compare_plans(preview)
+    day.confirm_change(consent, expected_version=view.version, snapshot=view)
+    confirm_report(day, 600, "receive-milk")
+    approve_displayed(day, 606)
+    confirm_report(day, 620, "restore-a2")
+    final = day.advance_to(700)
+    grocer = day.history(customer="grocer", minute=700)
+```
+
+The opening receipt and G2's release enter the day automatically. `pending_reports(view)` exposes reports as they become known. Dispatcher confirmation applies operational changes. The withdrawn and confirmed shipments both refer to receipt `B-MILK-01`. Select a fresh database path to rehearse a new day.
+
+| Checkpoint | Observed public result |
+| --- | --- |
+| 518 | Comparison version 41 selected `SUP-A1-AT2-520`, with service at 539. Approval version 42 showed RM0 earned. G1 had RM48 of margin at risk. |
+| 565 | After consent, `order_states["G1"]["terms"]` had window [550, 640] and SLA 580. B had zero MILK on hand. |
+| 606 | Comparison version 132 retained SUP and assigned `G1-B1-BT1-610` and `G2-B1-BT1-650`. Service starts were 626 and 665. |
+| 620 | G1 was dispatched and G2 was approved. Both retained their original trip IDs. |
+| 700 | `realised_rm` contained RM1,032 earned revenue, RM360 gross margin, RM100 trip charges, RM6 actual fee, RM108 foregone margin and RM254 order contribution. `committed_costs_rm["LOCK"]` was RM18. |
+
+Equivalent A trucks may be selected. Use the version returned by the store. Versions advance with elapsed minutes and confirmed commands.
+
+### Playback, history and alternatives
+
+- `current_snapshot()` returns the live minute and version. `next_event_minute()` and `next_event()` let the UI pause at the next known playback boundary. A repeated tick at the same minute has one effect.
+- `seek(minute, version=None)` reads what was known at that recorded point. `preview_change(event, snapshot=view)` accepts live and historical checkpoints. `view` is one of `live`, `historical` or `what_if`. Return to `current_snapshot()` to continue live playback.
+- `with closing(day.fork(500)) as alternative` starts an independent in-memory day with the recorded history through 500. Confirm an additional A1 closure there to rehearse a contractual miss. Fork at 605 and submit a BT1 delay through 640 to keep G1 deferred while G2 loads at 650.
+- `order_states[id]` holds terms, status, proposed and approved trip IDs, approval version, the frozen trip, blockers by trip, projected ledger and realised RM. A trip has `hub`, `truck`, `driver`, `slot`, `start`, `depart`, `arrive` (service start), `service_end` and `end` (return). Stock is consumed at loading. Delivery posts at service completion. A returned vehicle leaves its order marked delivered.
+- `history(order_id=..., minute=...)` or `history(customer=..., minute=...)` returns ordered facts, including cause, version, assignment deltas and before/after terms where applicable. `approvals(minute=...)` returns the stored chosen plans. `event_log` exposes the report and effective times, confirmation state, reported version and application version.
+- `inventory[hub][sku]` gives on-hand, reserved and currently available cartons. `bay_open`, `resource_delays`, `planning_source["replenishments"]` and `commitments` expose operational details. `last_comparison` contains the most recent event-triggered comparison's version, totals and errors. Call `compare_plans(view)` for the current minute. An explicit live comparison registers the exact plans eligible for approval.
+- Repeated command IDs with identical contents return the live state. Changed content under the same ID raises `WorkflowError`. A stale command raises `StaleSnapshotError`. A confirmation from a historical or preview view reports “Return to the live day before confirming a change.” A failed planner/checker appears in `pair.errors`; approval requires a successful live comparison and rechecks its plan.
+
+### Fixture and edit contract
+
+The opening source follows the existing shared RM schema. Supply only released orders, with their original SLA and explicit finance terms, and include `service_end` on every trip. Opening receipt rows carry a stable `id`, referenced by `receipt_id` in commands. External reservations contain their original gross stock usage, resource intervals and committed cost. Keep future releases and scripted actions in a separate feed.
+
+`data.refresh_dispatch_day(source)` rebuilds candidate rows and quotes from the edited fixture. Both planners and the checker consume that released cohort, including its valid fixed assignments. CP-SAT returns its checked proof status and per-order decision evidence. `PlanningTools.explain_plan(plan_id)["order_details"]` exposes the trip, forecast and realised ledger for drill-down.
+
+Each report supplies a unique `event_id`, local `reported_minute` and `effective_minute`, `confirmed`, and a typed `change`. Multiple scripted reports at one minute are ordered by ID. Effective confirmations and releases precede new loads at that minute. An edit submitted after a recorded load preserves the started trip.
+
+| Change kind | Payload fields |
+| --- | --- |
+| customer_consent | order_id, receiving_start_minute, receiving_end_minute, late_allowed |
+| order_quantity | order_id, sku (SKU to positive carton count) |
+| new_order | order_id, order (complete fixture order with commercial terms) |
+| resource_delay | resource (truck or driver), resource_id, available_minute |
+| travel_time | hub, customer, minutes |
+| bay_status / depot_status | slot / hub, open, optional estimate_minute |
+| processing_rate | slot, cartons_per_minute |
+| receipt | receipt_id, hub, sku, quantity, arrival_minute |
+
+An unconfirmed receipt revision supersedes that receipt's former supply. Confirmed future receipts count from their arrival minute. A tentative reopening and a passed repair estimate leave the bay closed. Quantity, consent, processing-rate, new-order and travel-time edits use the shared candidate builder. Active work retains its approved physical and financial record when later changes require review.

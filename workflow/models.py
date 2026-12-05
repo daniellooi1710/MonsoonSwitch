@@ -189,7 +189,7 @@ class AssignmentReview(WorkflowModel):
     order_id: str
     trip_id: str
     invalidated_version: int
-    reason_code: Literal["ACCESS_RESTRICTED", "TRUCK_DELAY", "RECEIVING_WINDOW"]
+    reason_code: Literal["ACCESS_RESTRICTED", "TRUCK_DELAY", "RECEIVING_WINDOW", "DISPATCH_INPUT_CHANGED"]
 
 
 class PlanningSnapshot(WorkflowModel):
@@ -243,6 +243,7 @@ class PlanResult(ApprovalPlan):
     scenario_id: str
     strategy: Literal["greedy", "cp_sat"]
     status: Literal["FEASIBLE", "OPTIMAL"]
+    decision_evidence: dict[str, list[dict]] = Field(default_factory=dict)
     skipped_order_ids: tuple[str, ...]
     totals: PlanTotals
     ledger_rm: dict[str, Capacity] | None = None
