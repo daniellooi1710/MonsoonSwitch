@@ -1,10 +1,7 @@
 # Integration architecture
 
-The dashboard displays incident evidence, confirmed snapshot state, checked plans and approvals. The workflow owns confirmed events, SQLite state and transactional approval. It checks the plan ID and snapshot version again at approval time.
+The Streamlit dashboard uses the incident draft from `agent` and gives each browser session its own SQLite-backed `IncidentWorkflow`. The dispatcher confirms edits against the displayed snapshot version. The workflow owns access state, affected orders and approved assignments.
 
-1. Connect manual event confirmation to the real snapshot and solver.
-2. Run greedy and CP-SAT against the same snapshot. Require the independent checker for both results before displaying an actionable recommendation.
-3. Wire live extraction and the bounded tool loop. Python supplies operational and financial facts. The dispatcher confirms events and approves plans.
-4. Add isolated what-if comparisons, approval carry-forward, reopening differences and drafts for affected drivers and customers.
+`PlanningTools` runs the workflow's greedy and CP-SAT planners against the same snapshot. It checks each result before the dashboard displays it. On approval, the workflow validates the plan and version again inside a transaction. The dashboard renders the returned assignments and integer-RM totals. Valid approvals carry forward to the reopening snapshot, and the workflow drafts updates for newly changed assignments.
 
-Keep stable order and trip IDs throughout. Use integer RM and minutes after midnight in Asia/Kuala_Lumpur. Preserve original Malay evidence and render ledger totals supplied by the planning modules and checked independently.
+The rehearsal uses the in-memory database and fixture from `workflow.demo`. Dashboard times are shown in Malaysia time using minute-of-day values from that fixture.
