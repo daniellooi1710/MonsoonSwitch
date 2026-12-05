@@ -1,0 +1,433 @@
+[
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 0,
+    "chapter": "opening",
+    "minute": 480,
+    "snapshot_version": 1,
+    "recommended_plan_id": "6f84578029a345aab5e9b8a28fad6bc6",
+    "approved_plan_ids": [],
+    "agent_source": null,
+    "finance": {
+      "earned": {
+        "revenue_rm": 0,
+        "contribution_rm": 0
+      },
+      "remaining_forecast": {
+        "revenue_rm": 24433,
+        "contribution_rm": 12222
+      },
+      "projected_close": {
+        "revenue_rm": 24433,
+        "contribution_rm": 12222
+      }
+    },
+    "fixed_trips": 0,
+    "comparison": {
+      "greedy": {
+        "plan_id": "6f84578029a345aab5e9b8a28fad6bc6",
+        "snapshot_version": 1,
+        "scheduled": 36,
+        "revenue_rm": 24433,
+        "contribution_rm": 12222,
+        "modelled_loss_rm": 1398
+      },
+      "cp_sat": {
+        "plan_id": "22a0b36adfed44c09218994e37b12b34",
+        "snapshot_version": 1,
+        "scheduled": 36,
+        "revenue_rm": 24433,
+        "contribution_rm": 12222,
+        "modelled_loss_rm": 1398
+      }
+    }
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 1,
+    "chapter": "driver_report",
+    "minute": 500,
+    "snapshot_version": 2,
+    "recommended_plan_id": "6f84578029a345aab5e9b8a28fad6bc6",
+    "approved_plan_ids": [],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 0,
+        "contribution_rm": 0
+      },
+      "remaining_forecast": {
+        "revenue_rm": 24433,
+        "contribution_rm": 12222
+      },
+      "projected_close": {
+        "revenue_rm": 24433,
+        "contribution_rm": 12222
+      }
+    },
+    "fixed_trips": 0,
+    "agent_status": "unavailable",
+    "evidence": {
+      "id": "driver-a-east",
+      "source": "Driver at A-east",
+      "text": "Air banjir dah naik di pintu timur Depot A. Lori tak boleh lalu sini. Pintu barat saya tak pasti.",
+      "kind": "question",
+      "reported_minute": 500,
+      "effective_minute": 500
+    },
+    "clarification": "Can Depot A confirm whether trucks can enter or leave through the west gate?",
+    "calls": [
+      {
+        "step": 1,
+        "tool": "inspect_impact",
+        "source": "deterministic",
+        "status": "ok",
+        "arguments": {
+          "event_draft": "current_draft"
+        },
+        "result": {
+          "base_version": 2,
+          "eligible_before": 71,
+          "eligible_after": 49,
+          "questions": [
+            "Can Depot A confirm whether trucks can enter or leave through the west gate?"
+          ]
+        }
+      },
+      {
+        "step": 2,
+        "tool": "simulate_scenario",
+        "source": "deterministic",
+        "status": "ok",
+        "arguments": {
+          "version": 2,
+          "proposed_change": "east_only"
+        },
+        "result": {
+          "base_version": 2,
+          "eligible_before": 71,
+          "eligible_after": 49,
+          "proposed_change": "east_only",
+          "cp_sat_orders": 24,
+          "revenue_rm": 16025,
+          "modelled_loss_rm": 3650
+        }
+      },
+      {
+        "step": 3,
+        "tool": "simulate_scenario",
+        "source": "deterministic",
+        "status": "ok",
+        "arguments": {
+          "version": 2,
+          "proposed_change": "whole_depot"
+        },
+        "result": {
+          "base_version": 2,
+          "eligible_before": 71,
+          "eligible_after": 35,
+          "proposed_change": "whole_depot",
+          "cp_sat_orders": 16,
+          "revenue_rm": 10637,
+          "modelled_loss_rm": 5174
+        }
+      }
+    ]
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 2,
+    "chapter": "closure_confirmed",
+    "minute": 500,
+    "snapshot_version": 3,
+    "recommended_plan_id": "ab5de44da71a4d10a95ad7b5c0bea0ac",
+    "approved_plan_ids": [],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 0,
+        "contribution_rm": 0
+      },
+      "remaining_forecast": {
+        "revenue_rm": 10637,
+        "contribution_rm": 4898
+      },
+      "projected_close": {
+        "revenue_rm": 10637,
+        "contribution_rm": 4898
+      }
+    },
+    "fixed_trips": 0,
+    "comparison": {
+      "greedy": {
+        "plan_id": "913c2767a15e4756ab1f692fa0ced2ca",
+        "snapshot_version": 3,
+        "scheduled": 16,
+        "revenue_rm": 10571,
+        "contribution_rm": 4900,
+        "modelled_loss_rm": 5191
+      },
+      "cp_sat": {
+        "plan_id": "ab5de44da71a4d10a95ad7b5c0bea0ac",
+        "snapshot_version": 3,
+        "scheduled": 16,
+        "revenue_rm": 10637,
+        "contribution_rm": 4898,
+        "modelled_loss_rm": 5174
+      }
+    }
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 3,
+    "chapter": "closure_approved",
+    "minute": 500,
+    "snapshot_version": 4,
+    "recommended_plan_id": "ab5de44da71a4d10a95ad7b5c0bea0ac",
+    "approved_plan_ids": [
+      "ab5de44da71a4d10a95ad7b5c0bea0ac"
+    ],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 0,
+        "contribution_rm": 0
+      },
+      "remaining_forecast": {
+        "revenue_rm": 10637,
+        "contribution_rm": 4898
+      },
+      "projected_close": {
+        "revenue_rm": 10637,
+        "contribution_rm": 4898
+      }
+    },
+    "fixed_trips": 16
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 4,
+    "chapter": "reopening_estimated",
+    "minute": 560,
+    "snapshot_version": 5,
+    "recommended_plan_id": "ab5de44da71a4d10a95ad7b5c0bea0ac",
+    "approved_plan_ids": [
+      "ab5de44da71a4d10a95ad7b5c0bea0ac"
+    ],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 1661,
+        "contribution_rm": 727
+      },
+      "remaining_forecast": {
+        "revenue_rm": 8976,
+        "contribution_rm": 4171
+      },
+      "projected_close": {
+        "revenue_rm": 10637,
+        "contribution_rm": 4898
+      }
+    },
+    "fixed_trips": 16
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 5,
+    "chapter": "awaiting_verification",
+    "minute": 600,
+    "snapshot_version": 6,
+    "recommended_plan_id": "ab5de44da71a4d10a95ad7b5c0bea0ac",
+    "approved_plan_ids": [
+      "ab5de44da71a4d10a95ad7b5c0bea0ac"
+    ],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 2319,
+        "contribution_rm": 1048
+      },
+      "remaining_forecast": {
+        "revenue_rm": 8318,
+        "contribution_rm": 3867
+      },
+      "projected_close": {
+        "revenue_rm": 10637,
+        "contribution_rm": 4915
+      }
+    },
+    "fixed_trips": 16
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 6,
+    "chapter": "reopening_verified",
+    "minute": 635,
+    "snapshot_version": 8,
+    "recommended_plan_id": "c83a8ecad7c0448e8f53936bb14e6362",
+    "approved_plan_ids": [
+      "ab5de44da71a4d10a95ad7b5c0bea0ac"
+    ],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 2319,
+        "contribution_rm": 1024
+      },
+      "remaining_forecast": {
+        "revenue_rm": 16538,
+        "contribution_rm": 8271
+      },
+      "projected_close": {
+        "revenue_rm": 18857,
+        "contribution_rm": 9295
+      }
+    },
+    "fixed_trips": 16,
+    "comparison": {
+      "greedy": {
+        "plan_id": "c83a8ecad7c0448e8f53936bb14e6362",
+        "snapshot_version": 8,
+        "scheduled": 28,
+        "revenue_rm": 18857,
+        "contribution_rm": 9217,
+        "modelled_loss_rm": 2764
+      },
+      "cp_sat": {
+        "plan_id": "4a4ac2bce8e54240823979a8ca52321a",
+        "snapshot_version": 8,
+        "scheduled": 28,
+        "revenue_rm": 18857,
+        "contribution_rm": 9217,
+        "modelled_loss_rm": 2764
+      }
+    }
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 7,
+    "chapter": "recovery_approved",
+    "minute": 635,
+    "snapshot_version": 9,
+    "recommended_plan_id": "c83a8ecad7c0448e8f53936bb14e6362",
+    "approved_plan_ids": [
+      "ab5de44da71a4d10a95ad7b5c0bea0ac",
+      "c83a8ecad7c0448e8f53936bb14e6362"
+    ],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 2319,
+        "contribution_rm": 1024
+      },
+      "remaining_forecast": {
+        "revenue_rm": 16538,
+        "contribution_rm": 8271
+      },
+      "projected_close": {
+        "revenue_rm": 18857,
+        "contribution_rm": 9295
+      }
+    },
+    "fixed_trips": 28
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 8,
+    "chapter": "stock_receipt",
+    "minute": 660,
+    "snapshot_version": 10,
+    "recommended_plan_id": "c83a8ecad7c0448e8f53936bb14e6362",
+    "approved_plan_ids": [
+      "ab5de44da71a4d10a95ad7b5c0bea0ac",
+      "c83a8ecad7c0448e8f53936bb14e6362"
+    ],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 2840,
+        "contribution_rm": 899
+      },
+      "remaining_forecast": {
+        "revenue_rm": 16017,
+        "contribution_rm": 8396
+      },
+      "projected_close": {
+        "revenue_rm": 18857,
+        "contribution_rm": 9295
+      }
+    },
+    "fixed_trips": 28
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 9,
+    "chapter": "afternoon_dispatch",
+    "minute": 855,
+    "snapshot_version": 11,
+    "recommended_plan_id": "c83a8ecad7c0448e8f53936bb14e6362",
+    "approved_plan_ids": [
+      "ab5de44da71a4d10a95ad7b5c0bea0ac",
+      "c83a8ecad7c0448e8f53936bb14e6362"
+    ],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 14523,
+        "contribution_rm": 7315
+      },
+      "remaining_forecast": {
+        "revenue_rm": 4334,
+        "contribution_rm": 2014
+      },
+      "projected_close": {
+        "revenue_rm": 18857,
+        "contribution_rm": 9329
+      }
+    },
+    "fixed_trips": 28
+  },
+  {
+    "run_id": "cd325ebd206f4388a469bd325b28ce28",
+    "step": 10,
+    "chapter": "day_closed",
+    "minute": 905,
+    "snapshot_version": 12,
+    "recommended_plan_id": "c83a8ecad7c0448e8f53936bb14e6362",
+    "approved_plan_ids": [
+      "ab5de44da71a4d10a95ad7b5c0bea0ac",
+      "c83a8ecad7c0448e8f53936bb14e6362"
+    ],
+    "agent_source": "deterministic",
+    "finance": {
+      "earned": {
+        "revenue_rm": 18857,
+        "contribution_rm": 9329
+      },
+      "remaining_forecast": {
+        "revenue_rm": 0,
+        "contribution_rm": 0
+      },
+      "projected_close": {
+        "revenue_rm": 18857,
+        "contribution_rm": 9329
+      }
+    },
+    "fixed_trips": 28,
+    "actuals": {
+      "earned_revenue": 18857,
+      "avoidable_cost": 8388,
+      "gross_margin": 10469,
+      "trip_charges": 1116,
+      "actual_penalty": 24,
+      "foregone_margin": 964,
+      "order_contribution": 9329,
+      "committed_cost": 29
+    },
+    "counts": {
+      "on_time": 28,
+      "deferred": 6,
+      "cancelled": 2
+    }
+  }
+]

@@ -184,7 +184,8 @@ class PlanningTools:
         if before.recommended_plan_id and after.recommended_plan_id:
             diff = diff_plans(self._plans[before.recommended_plan_id][1], self._plans[after.recommended_plan_id][1])
         return {
-            **self._impact(snapshot, simulated), "comparison": after.model_dump(mode="json"),
+            **self._impact(snapshot, simulated), "proposed_change": proposed_change,
+            "comparison": after.model_dump(mode="json"),
             "diff": diff.model_dump(mode="json") if diff is not None else None,
         }
 
