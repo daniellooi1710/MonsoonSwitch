@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 
 from data import PlanResult, eligible_candidates, protect_mandatory, snapshot_version, trip_issue
 from data.finance import committed_cost_rm, integer_rm, order_ledger
+from data.dispatch_day import opening_dispatch_day, price_order
 
 
 def _order_result(order: dict, trip_id: str | None, trip: dict | None) -> dict:
@@ -117,7 +118,8 @@ def greedy_plan(snapshot: dict, policy: str | dict | None = None) -> PlanResult:
 
 def check_plan(snapshot: dict, plan: PlanResult) -> list[str]:
     """Rebuild resource use and costs. An empty list means the plan is valid."""
-    issues = []
+    dispatch_day = snapshot.get("name") == "dispatch_day"
+    issues = _dispatch_source_issues(snapshot) if dispatch_day else []
     resources = _ResourceUse(snapshot)
     approved = set(snapshot["reservations"])
     reservations = plan["reservation_ids"]
@@ -140,6 +142,8 @@ def check_plan(snapshot: dict, plan: PlanResult) -> list[str]:
     ledgers = []
     complete_cost = True
     for order_id, order in orders.items():
+        if order.get("release_minute", 0) > snapshot["minute"]:
+            issues.append(f"Order {order_id} has not been released")
         if order_id not in results:
             issues.append(f"Missing result for order {order_id}")
             complete_cost = False
@@ -172,6 +176,31 @@ def check_plan(snapshot: dict, plan: PlanResult) -> list[str]:
         issues.append(f"Plan total is {plan['total_cost']}, expected RM{total}")
     if complete_cost and "products" in snapshot:
         issues.extend(_ledger_issues("Plan", plan.get("ledger"), _plan_ledger(snapshot, ledgers)))
+    return issues
+
+
+def _dispatch_source_issues(snapshot: dict) -> list[str]:
+    issues = []
+    opening = opening_dispatch_day()
+    if snapshot["reservations"].get("LOCK") != opening["reservations"]["LOCK"]:
+        issues.append("External commitment LOCK was changed or removed")
+    if snapshot["hubs"]["B"]["stock"]["MILK"] != opening["hubs"]["B"]["stock"]["MILK"]:
+        issues.append("Opening MILK stock differs from the manifest; record receipts by ID")
+    receipts = {}
+    for event in snapshot["operations"]:
+        if event["kind"] == "receipt" and event["reported_minute"] <= snapshot["minute"]:
+            receipts[event["receipt_id"]] = (
+                event["effective_minute"], event["quantity"], event["confirmed"], "B", "MILK"
+            )
+    reported = snapshot["replenishments"]
+    by_id = {r["id"]: (r["minute"], r["quantity"], r["confirmed"], r["hub"], r["sku"]) for r in reported}
+    if len(by_id) != len(reported) or by_id != receipts:
+        issues.append("Milk receipt identity, effective time, quantity or confirmation disagrees with events")
+    for key, order in snapshot["orders"].items():
+        if order["finance"] != price_order(snapshot, order):
+            issues.append(f"Order {key}: financial inputs disagree with order terms or SKU prices")
+        if order["contract_type"] == "spot" and order["missed_penalty"]:
+            issues.append(f"Order {key}: spot sale has a contract fee")
     return issues
 
 

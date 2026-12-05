@@ -9,9 +9,32 @@ def _read(name):
     return json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
 
 
+def opening_dispatch_day():
+    """Return the worked scenario's immutable opening facts as a fresh dictionary."""
+    return _read("dispatch_day.json")
+
+
 def dispatch_day_script():
     """Return fresh copies of scripted inputs, separate from live planning data."""
     return _read("dispatch_day_script.json")
+
+
+def dispatch_day_alternative(minute, alternative):
+    """Worked forks use their own event lists and never mutate the scripted day."""
+    actions = dispatch_day_script()
+    if alternative == "contract_breach":
+        actions = [e for e in actions if e["id"] != "approve-sup"]
+        actions.append({"id": "fork-close-a1", "reported_minute": 500, "effective_minute": 500,
+                        "kind": "bay_closed", "bay": "A1"})
+    elif alternative == "truck_delay":
+        actions.append({"id": "fork-delay-bt1", "reported_minute": 605, "effective_minute": 605,
+                        "kind": "truck_delay", "truck": "BT1", "available_minute": 640})
+        for event in actions:
+            if event["id"] == "approve-grocer":
+                del event["assignments"]["G1"]
+    else:
+        raise ValueError(f"Unknown dispatch day alternative {alternative}")
+    return dispatch_day_snapshot(minute, actions=actions)
 
 
 def price_order(snapshot, order):
@@ -72,6 +95,8 @@ def refresh_dispatch_day(source):
 
 def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
     """Materialise a scripted checkpoint. At an approval minute default to its preview."""
+    snap = opening_dispatch_day()
+    snap.update(minute=minute, events=[], fixed_assignments={}, approval_records={}, history={}, trips={},
     snap = _read("dispatch_day.json")
     snap.update(minute=minute, events=[], fixed_assignments={}, history={}, trips={},
                 operations=[], replenishments=[], original_assignments={})
@@ -82,6 +107,12 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
     snap = refresh_dispatch_day(snap)
     receipts = {}
     script = dispatch_day_script() if actions is None else actions
+    by_id = {}
+    for event in script:
+        if event["id"] in by_id and by_id[event["id"]] != event:
+            raise ValueError(f"Conflicting event {event['id']}")
+        by_id[event["id"]] = event
+    for event in sorted(by_id.values(), key=lambda e: e["reported_minute"]):
     for event in sorted(script, key=lambda e: e["reported_minute"]):
         if event["reported_minute"] > minute:
             continue
@@ -95,6 +126,15 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
         elif kind == "approval" and effective <= minute:
             if effective != minute or after_approval:
                 snap["fixed_assignments"].update(event["assignments"])
+                for key, trip_id in event["assignments"].items():
+                    snap["approval_records"][key] = {
+                        "minute": effective, "trip_id": trip_id, "trip": deepcopy(snap["trips"][trip_id]),
+                        "sku": dict(snap["orders"][key]["sku"]),
+                    }
+                for key, order in snap["orders"].items():
+                    if (order["release_minute"] <= effective and key not in snap["fixed_assignments"]
+                            and order["unscheduled_outcome"] == "deferred"):
+                        snap["history"][key] = {"status": "deferred", "minute": effective}
             else:
                 continue
         elif kind == "consent" and effective <= minute:
@@ -108,6 +148,11 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
     snap["replenishments"] = list(receipts.values())
     for key, trip_id in snap["fixed_assignments"].items():
         trip = snap["trips"][trip_id]
+        phases = [("approved", snap["approval_records"][key]["minute"]),
+                  ("loading", trip["start"]), ("in_transit", trip["depart"]),
+                  ("servicing", trip["arrive"]), ("delivered", trip["service_end"])]
+        for status, since in phases:
+            if since <= minute:
         phases = [("approved", None), ("loading", trip["start"]), ("in_transit", trip["depart"]),
                   ("servicing", trip["arrive"]), ("delivered", trip["service_end"])]
         for status, since in phases:

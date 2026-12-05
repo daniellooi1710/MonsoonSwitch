@@ -86,6 +86,11 @@ def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None
         return "order not released at planning or loading time"
     if snapshot.get("history", {}).get(trip["order"], {}).get("status") == "cancelled":
         return "order already cancelled"
+    booking = snapshot.get("approval_records", {}).get(trip["order"]) if fixed else None
+    if booking and booking["trip"]["start"] <= snapshot["minute"]:
+        if trip != booking["trip"] or order["sku"] != booking["sku"]:
+            return "started booking differs from the approved load"
+        return None
     if "operations" in snapshot:
         issue = operation_issue(snapshot, trip)
         if issue:
@@ -161,8 +166,16 @@ def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None
     if "cartons_per_minute" in slot and not (started_appointment or executed_load):
         cartons = sum(order["sku"].values())
         rate = slot["cartons_per_minute"]
+        if rate <= 0:
+            return "loading bay has no processing capacity"
         if trip["depart"] - trip["start"] < slot["base_minutes"] + (cartons + rate - 1) // rate:
             return "insufficient loading time"
+    if snapshot.get("name") == "dispatch_day":
+        expected = booking["trip"] if booking else direct_trip(
+            snapshot, trip["order"], trip["truck"], trip["slot"], trip["start"]
+        )
+        if expected is None or any(trip.get(k) != v for k, v in expected.items()):
+            return "stale appointment, route, timing or tariff"
     return None
 
 
