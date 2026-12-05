@@ -1,0 +1,35 @@
+{
+  "initial_minute": 480,
+  "hubs": {
+    "A": {"stock": {"water": 4}},
+    "B": {"stock": {"water": 5}},
+    "D": {"stock": {"water": 8}}
+  },
+  "orders": {
+    "U": {"sku": {"water": 2}, "mandatory": true, "sla": 600, "window": [540, 600], "unscheduled_cost": 50},
+    "F": {"sku": {"water": 3}, "mandatory": false, "sla": 620, "window": [540, 580], "unscheduled_cost": 50},
+    "L": {"sku": {"water": 4}, "mandatory": false, "sla": 630, "window": [550, 720], "unscheduled_cost": 15, "late_allowed": true, "late_cost": 2}
+  },
+  "availability": {
+    "truck": {"B1": [500, 620], "D1": [500, 620], "D2": [500, 640], "D3": [500, 640], "A1": [500, 720], "D4": [480, 560]},
+    "driver": {"B1": [500, 620], "D1": [500, 620], "D2": [500, 640], "D3": [500, 640], "A1": [500, 720], "D4": [480, 560]},
+    "slot": {"B1": {"hub": "B", "window": [520, 530]}, "D1": {"hub": "D", "window": [520, 530]}, "D2": {"hub": "D", "window": [540, 550]}, "D3": {"hub": "D", "window": [545, 555]}, "A1": {"hub": "A", "window": [520, 530]}, "A2": {"hub": "A", "window": [640, 650]}, "D4": {"hub": "D", "window": [485, 495]}}
+  },
+  "trips": {
+    "B-U": {"order": "U", "hub": "B", "truck": "B1", "driver": "B1", "slot": "B1", "start": 520, "depart": 530, "arrive": 550, "end": 580, "distance_km": 10, "cost": 10},
+    "B-F": {"order": "F", "hub": "B", "truck": "B1", "driver": "B1", "slot": "B1", "start": 520, "depart": 530, "arrive": 560, "end": 590, "distance_km": 12, "cost": 16},
+    "D-U": {"order": "U", "hub": "D", "truck": "D1", "driver": "D1", "slot": "D1", "start": 520, "depart": 530, "arrive": 575, "end": 610, "distance_km": 20, "cost": 22},
+    "D-F": {"order": "F", "hub": "D", "truck": "D2", "driver": "D2", "slot": "D2", "start": 540, "depart": 550, "arrive": 600, "end": 630, "distance_km": 25, "cost": 35},
+    "D-L": {"order": "L", "hub": "D", "truck": "D3", "driver": "D3", "slot": "D3", "start": 545, "depart": 555, "arrive": 605, "end": 635, "distance_km": 26, "cost": 40},
+    "A-L": {"order": "L", "hub": "A", "truck": "A1", "driver": "A1", "slot": "A1", "start": 520, "depart": 530, "arrive": 550, "end": 580, "distance_km": 8, "cost": 12},
+    "A-L-recovery": {"order": "L", "hub": "A", "truck": "A1", "driver": "A1", "slot": "A2", "start": 640, "depart": 650, "arrive": 670, "end": 700, "distance_km": 8, "cost": 4, "available_from": 635}
+  },
+  "reservations": {
+    "approved-D": {"hub": "D", "sku": {"water": 2}, "truck": "D4", "driver": "D4", "slot": "D4", "start": 485, "depart": 495, "arrive": 515, "end": 540, "cost": 9}
+  },
+  "events": [
+    {"minute": 500, "hub": "A", "access": "closed"},
+    {"minute": 600, "hub": "A", "access": "reopening_unconfirmed"},
+    {"minute": 635, "hub": "A", "access": "open"}
+  ]
+}

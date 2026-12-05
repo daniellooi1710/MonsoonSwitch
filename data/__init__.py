@@ -1,0 +1,117 @@
+"""Scenario loading and the shared planner data contract."""
+
+import json
+from copy import deepcopy
+from pathlib import Path
+from typing import NotRequired, TypedDict
+
+from .seeded import DEFAULT_SEED, generate_scenario
+
+
+class OrderResult(TypedDict):
+    trip_id: str | None
+    cost: int
+    ledger: NotRequired[dict[str, str | int]]
+
+
+class PlanResult(TypedDict):
+    orders: dict[str, OrderResult]
+    reservation_ids: list[str]
+    total_cost: int
+    ledger: NotRequired[dict[str, int]]
+
+
+def load_scenario(
+    name: str | int | None = "micro", seed: int = DEFAULT_SEED, *, minute: int | None = None
+) -> dict:
+    """Load a fresh snapshot with access events known by the given minute."""
+    if isinstance(name, int):
+        minute, name = name, "micro"
+    if name in ("micro", None):
+        snapshot = json.loads(Path(__file__).with_name("scenario.json").read_text(encoding="utf-8"))
+    else:
+        path = Path(__file__).with_name(f"{name}.json")
+        if name in ("smoke", "main") and seed == DEFAULT_SEED and path.is_file():
+            snapshot = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            snapshot = generate_scenario(name, seed)
+    snapshot["minute"] = snapshot["initial_minute"] if minute is None else minute
+    snapshot["events"] = [
+        event for event in snapshot["events"] if event["minute"] <= snapshot["minute"]
+    ]
+    return snapshot
+
+
+def access_scenario(snapshot: dict, event: dict) -> dict:
+    """Create an isolated snapshot containing a proposed access event."""
+    scenario = deepcopy(snapshot)
+    scenario["minute"] = max(scenario["minute"], event["minute"])
+    scenario["events"].append(deepcopy(event))
+    scenario["events"].sort(key=lambda item: item["minute"])
+    return scenario
+
+
+def trip_issue(snapshot: dict, trip: dict) -> str | None:
+    """Check candidate constraints that do not depend on other selections."""
+    order = snapshot["orders"][trip["order"]]
+    if not trip["start"] < trip["depart"] <= trip["arrive"] < trip["end"]:
+        return "invalid trip times"
+    if trip.get("available_from", 0) > snapshot["minute"]:
+        return "trip is awaiting confirmed reopening"
+    stages = {"departure": trip["depart"]}
+    if "gate" in trip:
+        stages.update({"loading": trip["start"], "return": trip["end"]})
+    for stage, minute in stages.items():
+        access = {}
+        for event in snapshot["events"]:
+            gate = event.get("gate")
+            if (
+                event["hub"] == trip["hub"]
+                and (gate is None or gate == trip.get("gate"))
+                and event["minute"] <= minute
+                and event["access"] in ("open", "closed")
+            ):
+                access[gate] = event["access"]
+        if "closed" in access.values():
+            return f"blocked access at Hub {trip['hub']} at {stage}"
+    if not order["window"][0] <= trip["arrive"] <= order["window"][1]:
+        return "arrival outside customer window"
+    if trip["arrive"] > order["sla"] and not order.get("late_allowed", False):
+        return "late delivery is not permitted"
+    if "fleet" in snapshot:
+        vehicle = snapshot["fleet"].get(trip["truck"])
+        if vehicle is None:
+            return "unknown vehicle"
+        products = snapshot["products"]
+        for field, label in (("grams", "weight"), ("millilitres", "volume")):
+            load = sum(products[sku][field] * quantity for sku, quantity in order["sku"].items())
+            if load > vehicle[f"max_{field}"]:
+                return f"vehicle {label} capacity exceeded"
+        if sum(order["sku"].values()) > vehicle["max_cartons"]:
+            return "vehicle carton capacity exceeded"
+    for resource in ("truck", "driver"):
+        window = snapshot["availability"][resource].get(trip[resource])
+        if window is None or not window[0] <= trip["start"] < trip["end"] <= window[1]:
+            return f"{resource} unavailable"
+    slot = snapshot["availability"]["slot"].get(trip["slot"])
+    if (
+        slot is None
+        or slot["hub"] != trip["hub"]
+        or not slot["window"][0] <= trip["start"] < trip["depart"] <= slot["window"][1]
+    ):
+        return "loading slot unavailable"
+    if "cartons_per_minute" in slot:
+        cartons = sum(order["sku"].values())
+        rate = slot["cartons_per_minute"]
+        if trip["depart"] - trip["start"] < slot["base_minutes"] + (cartons + rate - 1) // rate:
+            return "insufficient loading time"
+    return None
+
+
+def eligible_candidates(snapshot: dict) -> dict:
+    """Return statically eligible trips keyed by trip ID for either planner."""
+    return {
+        trip_id: trip
+        for trip_id, trip in snapshot["trips"].items()
+        if trip_issue(snapshot, trip) is None
+    }

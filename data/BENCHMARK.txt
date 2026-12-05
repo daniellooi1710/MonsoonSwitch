@@ -1,0 +1,25 @@
+Simulated seed-2026 benchmark
+
+Each row compares plans built from the same snapshot and checked independently.
+The on-time and fulfilled numerators were equal in this run, as shown below.
+Both planners had zero mandatory on-time misses in these cases. Runtime
+includes plan construction and excludes checking. All CP-SAT results reached
+OPTIMAL in the standalone benchmark. Costs and KPI amounts are integer RM.
+
+Dataset  Scenario  Planner  Fulfilled/on-time  Loss  Revenue  Margin  Time (ms)
+smoke    normal    Greedy   10/10               381    5,240   2,807       0.54
+smoke    normal    CP-SAT   10/10               381    5,240   2,807      24.06
+smoke    partial   Greedy    6/10               742    3,293   1,788       0.44
+smoke    partial   CP-SAT    6/10               742    3,293   1,788       8.05
+smoke    closure   Greedy    4/10               837    2,209   1,238       0.56
+smoke    closure   CP-SAT    4/10               837    2,209   1,238       6.93
+main     normal    Greedy   36/36             1,398   24,433  13,620       1.53
+main     normal    CP-SAT   36/36             1,398   24,433  13,620      71.64
+main     partial   Greedy   24/36             3,690   15,654   8,696       5.30
+main     partial   CP-SAT   24/36             3,650   16,025   8,805      39.02
+main     closure   Greedy   16/36             5,191   10,571   5,913       1.16
+main     closure   CP-SAT   16/36             5,174   10,637   5,888      28.07
+
+Reproduce in PowerShell from the repository root
+
+    .\.venv\Scripts\python.exe -m tests.benchmark_verification

@@ -1,0 +1,29 @@
+{
+  "closure_greedy": {
+    "orders": {
+      "U": {"trip_id": "B-U", "cost": 10},
+      "F": {"trip_id": null, "cost": 50},
+      "L": {"trip_id": null, "cost": 15}
+    },
+    "reservation_ids": ["approved-D"],
+    "total_cost": 75
+  },
+  "closure_optimal": {
+    "orders": {
+      "U": {"trip_id": "D-U", "cost": 22},
+      "F": {"trip_id": "B-F", "cost": 16},
+      "L": {"trip_id": null, "cost": 15}
+    },
+    "reservation_ids": ["approved-D"],
+    "total_cost": 53
+  },
+  "recovery_optimal": {
+    "orders": {
+      "U": {"trip_id": "D-U", "cost": 22},
+      "F": {"trip_id": "B-F", "cost": 16},
+      "L": {"trip_id": "A-L-recovery", "cost": 6}
+    },
+    "reservation_ids": ["approved-D"],
+    "total_cost": 44
+  }
+}
