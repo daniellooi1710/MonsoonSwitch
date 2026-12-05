@@ -3,7 +3,7 @@
 from collections import Counter, defaultdict
 
 from data import PlanResult, eligible_candidates, protect_mandatory, snapshot_version, trip_issue
-from data.finance import order_ledger
+from data.finance import committed_cost_rm, integer_rm, order_ledger
 
 
 def _order_result(order: dict, trip_id: str | None, trip: dict | None) -> dict:
@@ -18,7 +18,7 @@ def _plan_ledger(snapshot: dict, rows: list[dict]) -> dict[str, int]:
     ledger = Counter()
     for row in rows:
         ledger.update({key: value for key, value in row.items() if key != "outcome"})
-    return {"committed": sum(r["cost"] for r in snapshot["reservations"].values()), **ledger}
+    return {"committed": committed_cost_rm(snapshot), **ledger}
 
 
 class _ResourceUse:
@@ -237,26 +237,26 @@ def verified_solver_plan(snapshot: dict, result) -> PlanResult:
                 percent = 0 if finance["unscheduled_outcome"] == "cancelled" else 100 - finance["deferred_loss_percent"]
                 retained_revenue = retained_revenue * percent // 100
                 retained_margin -= row["ledger"]["lost_margin"]
-            revenue += retained_revenue * 100
-            margin += retained_margin * 100
-            if (decision.expected_revenue_sen, decision.expected_margin_sen) != (
-                100 * retained_revenue, 100 * retained_margin
+            revenue += retained_revenue
+            margin += retained_margin
+            if (integer_rm(decision.expected_revenue_rm), integer_rm(decision.expected_margin_rm)) != (
+                retained_revenue, retained_margin
             ):
                 raise ValueError(f"Solver expected revenue or margin disagrees for {key}")
         cost = row["cost"]
         fee = order.get("late_cost", 0) if is_late else 0
         expected_items = Counter()
         if scheduled:
-            expected_items.update(trip_sen=100 * (cost - fee), late_sen=100 * fee)
+            expected_items.update(trip_rm=cost - fee, late_rm=fee)
         elif "finance" in order:
             ledger = row["ledger"]
-            expected_items.update(lost_contribution_sen=100 * ledger["lost_margin"],
-                                  missed_penalty_sen=100 * ledger["penalty"], admin_sen=100 * ledger["admin"])
+            expected_items.update(lost_contribution_rm=ledger["lost_margin"],
+                                  missed_penalty_rm=ledger["penalty"], admin_rm=ledger["admin"])
         else:
-            expected_items["unscheduled_sen"] = 100 * cost
-        actual_items = {k: v for k, v in vars(decision.costs).items() if k != "trip_items"}
+            expected_items["unscheduled_rm"] = cost
+        actual_items = {k: integer_rm(v) for k, v in vars(decision.costs).items() if k != "trip_items"}
         if (decision.costs.trip_items is not None or Counter(actual_items) != expected_items
-                or decision.costs.total_sen != 100 * cost):
+                or decision.costs.total_rm != cost):
             raise ValueError(f"Solver costs disagree for {key}, expected RM{cost}")
         components.update(expected_items)
         rows[key] = row
@@ -267,11 +267,12 @@ def verified_solver_plan(snapshot: dict, result) -> PlanResult:
         misses += miss
 
     total = sum(row["cost"] for row in rows.values())
-    committed = sum(r["cost"] for r in snapshot["reservations"].values())
+    committed = committed_cost_rm(snapshot)
     if (
-        result.incremental_cost_sen != 100 * incremental or result.cohort_total_sen != 100 * total
-        or result.committed_cost_sen != 100 * committed or result.cohort_ledger_sen is None
-        or Counter(result.cohort_ledger_sen) != components
+        integer_rm(result.incremental_cost_rm) != incremental or integer_rm(result.cohort_total_rm) != total
+        or integer_rm(result.committed_cost_rm) != committed or result.cohort_ledger_rm is None
+        or any(type(v) is not int for v in result.cohort_ledger_rm.values())
+        or Counter(result.cohort_ledger_rm) != components
     ):
         raise ValueError("Solver cohort, incremental, committed, or itemized costs disagree")
     if (result.on_time_count, result.late_count, result.unscheduled_count, result.mandatory_on_time_misses) != (
@@ -281,7 +282,7 @@ def verified_solver_plan(snapshot: dict, result) -> PlanResult:
 
     plan = {"orders": rows, "reservation_ids": sorted(snapshot["reservations"]), "total_cost": total}
     if "products" in snapshot:
-        if (result.expected_revenue_sen, result.expected_margin_sen) != (revenue, margin):
+        if (integer_rm(result.expected_revenue_rm), integer_rm(result.expected_margin_rm)) != (revenue, margin):
             raise ValueError("Solver cohort expected revenue or margin disagrees")
         plan["ledger"] = _plan_ledger(snapshot, [row["ledger"] for row in rows.values()])
     errors = check_plan(snapshot, plan)
