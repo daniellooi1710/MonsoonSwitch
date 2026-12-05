@@ -119,6 +119,8 @@ def test_day_replay_ledger_and_reopen(open_day, tmp_path):
                             [(r["version"], r["plan"]["plan_id"]) for r in day.approvals()]))
         with closing(open_day(path)) as day:
             assert day.current_snapshot() == final
+            assert day.next_recorded_minute(519) == 520
+            assert day.next_recorded_minute(700) is None
     assert outputs[0] == outputs[1]
 
 
@@ -196,6 +198,39 @@ def test_edits_revalidate_reservations_and_preserve_dispatched_work(open_day):
         assert [r.order_id for r in delayed.review_required] == ["G1"]
         assert delayed.inventory["B"]["MILK"] == {"on_hand": 12, "reserved": 4, "available": 8}
         assert day.advance_to(700).realised_rm["earned_revenue"] == 744
+
+
+def test_delay_on_return_leg_flags_the_trip_and_invalidates_its_next_load(open_day):
+    with closing(open_day()) as day:
+        first_half(day)
+        day.advance_to(565)
+        confirm(day, consent())
+        day.advance_to(600)
+        confirm(day, receipt())
+        day.advance_to(606)
+        approve(day, {"SUP", "G1", "G2"})
+        before = day.advance_to(632)
+        g1 = before.order_states["G1"]
+        assert g1["status"] == "delivered" and g1["trip"]["end"] == 640
+        assert before.order_states["G2"]["status"] == "approved"
+
+        delay = event("bt1-return-delay", 632, "resource_delay", resource="truck",
+                      resource_id="BT1", available_minute=670)
+        changed = confirm(day, delay)
+        assert changed.order_states["G1"]["trip"] == g1["trip"]
+        assert changed.realised_rm == before.realised_rm
+        assert changed.order_states["G1"].get("transit_exception") == "truck BT1 unavailable until 670."
+        assert [r.order_id for r in changed.review_required] == ["G2"]
+        confirm(day, delay)
+        day.advance_to(640)
+        compare(day, {"SUP", "G1"})
+        confirm(day, event("lane-change-at-return", 640, "travel_time", hub="B", customer="grocer", minutes=20))
+        alerts = [r for r in day.history(order_id="G1") if r["kind"] == "in_transit_review"]
+        assert [(r["minute"], r["event_id"], r["trip_id"]) for r in alerts] == [
+            (632, delay.event_id, g1["trip_id"]),
+        ]
+        assert day.seek(631).order_states["G1"].get("transit_exception") is None
+        assert day.advance_to(700).order_states["G1"]["realised_rm"] == g1["realised_rm"]
 
 
 def test_future_reports_tentative_capacity_and_candidate_refresh(open_day):

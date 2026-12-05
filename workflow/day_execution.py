@@ -218,7 +218,7 @@ def review_bookings(run, event, make_plan):
         if event.confirmed and isinstance(change, OrderQuantity) and change.order_id == key:
             reason = "The approved loading quantity changed."
         if state["status"] in STARTED:
-            if reason and state["status"] != "delivered" and event.confirmed and state.get("transit_exception") != reason:
+            if reason and run["minute"] < trip["end"] and event.confirmed and state.get("transit_exception") != reason:
                 record(run, "in_transit_review", event.event_id, key, trip_id=trip_id, reason=reason)
                 state["transit_exception"] = reason
             continue

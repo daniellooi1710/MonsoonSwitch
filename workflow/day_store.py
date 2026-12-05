@@ -173,6 +173,12 @@ class DispatchDay(SQLiteWorkflow, SharedDispatch):
         with self._lock:
             return self._view(self._at(minute, version), "historical")
 
+    def next_recorded_minute(self, minute):
+        """Return the first saved clock or event checkpoint strictly after this minute."""
+        minute = TypeAdapter(Minute).validate_python(minute)
+        with self._lock:
+            return self._db.execute("SELECT MIN(minute) FROM day_states WHERE minute > ?", (minute,)).fetchone()[0]
+
     def history(self, *, order_id=None, customer=None, minute=None):
         with self._lock:
             run = self._live() if minute is None else self._at(minute)
