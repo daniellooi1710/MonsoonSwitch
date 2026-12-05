@@ -1,0 +1,197 @@
+{
+  "description": "Simulated U/F/L micro-fixture. Times and resource IDs are illustrative. All financial coefficients for executable options follow the shared brief.",
+  "orders": [
+    {
+      "id": "U",
+      "destination_id": "U-customer",
+      "sku_quantities": {
+        "water": 1
+      },
+      "load_units": 1,
+      "receiving_window": {
+        "start": 670,
+        "end": 730
+      },
+      "due_minute": 720,
+      "mandatory_on_time": true,
+      "permits_late": false,
+      "late_charge_sen": 0,
+      "unscheduled_cost_sen": 5000,
+      "unscheduled_action": "hold"
+    },
+    {
+      "id": "F",
+      "destination_id": "F-customer",
+      "sku_quantities": {
+        "water": 1
+      },
+      "load_units": 1,
+      "receiving_window": {
+        "start": 670,
+        "end": 700
+      },
+      "due_minute": 700,
+      "mandatory_on_time": false,
+      "permits_late": false,
+      "late_charge_sen": 0,
+      "unscheduled_cost_sen": 5000,
+      "unscheduled_action": "hold"
+    },
+    {
+      "id": "L",
+      "destination_id": "L-customer",
+      "sku_quantities": {
+        "water": 1
+      },
+      "load_units": 1,
+      "receiving_window": {
+        "start": 740,
+        "end": 840
+      },
+      "due_minute": 750,
+      "mandatory_on_time": false,
+      "permits_late": true,
+      "late_charge_sen": null,
+      "unscheduled_cost_sen": 1500,
+      "unscheduled_action": "hold"
+    }
+  ],
+  "trips": [
+    {
+      "id": "B-shared",
+      "order_id": "U",
+      "hub_id": "B",
+      "route_id": "B-U",
+      "truck_id": "truck-B",
+      "driver_id": "driver-B",
+      "loading_slot_id": "bay-B",
+      "load_start": 660,
+      "depart": 670,
+      "arrival": 690,
+      "return_minute": 735,
+      "capacity_units": 2,
+      "trip_cost_sen": 1000,
+      "includes_late_charge": false
+    },
+    {
+      "id": "D-early",
+      "order_id": "U",
+      "hub_id": "D",
+      "route_id": "D-U",
+      "truck_id": "truck-D",
+      "driver_id": "driver-D",
+      "loading_slot_id": "bay-D",
+      "load_start": 650,
+      "depart": 660,
+      "arrival": 695,
+      "return_minute": 715,
+      "capacity_units": 2,
+      "trip_cost_sen": 2200,
+      "includes_late_charge": false
+    },
+    {
+      "id": "B-shared",
+      "order_id": "F",
+      "hub_id": "B",
+      "route_id": "B-F",
+      "truck_id": "truck-B",
+      "driver_id": "driver-B",
+      "loading_slot_id": "bay-B",
+      "load_start": 660,
+      "depart": 670,
+      "arrival": 695,
+      "return_minute": 735,
+      "capacity_units": 2,
+      "trip_cost_sen": 1600,
+      "includes_late_charge": false
+    },
+    {
+      "id": "D-early",
+      "order_id": "F",
+      "hub_id": "D",
+      "route_id": "D-F",
+      "truck_id": "truck-D",
+      "driver_id": "driver-D",
+      "loading_slot_id": "bay-D",
+      "load_start": 650,
+      "depart": 660,
+      "arrival": 710,
+      "return_minute": 740,
+      "capacity_units": 2,
+      "trip_cost_sen": null,
+      "includes_late_charge": false
+    },
+    {
+      "id": "D-late",
+      "order_id": "L",
+      "hub_id": "D",
+      "route_id": "D-L",
+      "truck_id": "truck-D",
+      "driver_id": "driver-D",
+      "loading_slot_id": "bay-D",
+      "load_start": 735,
+      "depart": 745,
+      "arrival": 790,
+      "return_minute": 830,
+      "capacity_units": 2,
+      "trip_cost_sen": 4000,
+      "includes_late_charge": true
+    },
+    {
+      "id": "A-late",
+      "order_id": "L",
+      "hub_id": "A",
+      "route_id": "A-L",
+      "truck_id": "truck-A",
+      "driver_id": "driver-A",
+      "loading_slot_id": "bay-A",
+      "load_start": 735,
+      "depart": 745,
+      "arrival": 770,
+      "return_minute": 805,
+      "capacity_units": 2,
+      "trip_cost_sen": 600,
+      "includes_late_charge": true
+    }
+  ],
+  "opening_stock": {
+    "A": {
+      "water": 2
+    },
+    "B": {
+      "water": 4
+    },
+    "D": {
+      "water": 3
+    }
+  },
+  "shift": {
+    "start": 600,
+    "end": 900
+  },
+  "confirmed_reopening_minute": 720,
+  "unaffected_commitment": {
+    "order_id": "X",
+    "trip_id": "B-locked",
+    "hub_id": "B",
+    "sku_quantities": {
+      "water": 1
+    },
+    "truck_id": "truck-B",
+    "driver_id": "driver-B",
+    "loading_slot_id": "bay-B",
+    "load_start": 605,
+    "depart": 615,
+    "return_minute": 650
+  },
+  "approved_after_closure": [
+    {
+      "order_id": "U",
+      "trip_id": "D-early"
+    },
+    {
+      "order_id": "F",
+      "trip_id": "B-shared"
+    }
+  ]
+}
