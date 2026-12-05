@@ -43,10 +43,19 @@ class TripOption(WorkflowModel):
     arrival_minute: Minute
     reservations: dict[str, Quantity]
     cost_rm: Capacity = 0
+    truck_id: str | None = None
+    gate_id: str | None = None
+    available_from: Minute = 0
+    requires_confirmed_reopening: bool = False
+    return_access_minute: Minute | None = None
+    static_issue: str | None = None
 
     @property
     def required_resources(self) -> dict[str, int]:
         return {**self.reservations, f"trip:{self.trip_id}": 1}
+
+    def uses_resource(self, resource_id: str) -> bool:
+        return resource_id in self.reservations or (self.truck_id is not None and resource_id == f"truck:{self.truck_id}")
 
     @model_validator(mode="after")
     def validate_times(self) -> Self:
@@ -59,6 +68,13 @@ class TripOption(WorkflowModel):
         return self
 
 
+class Replenishment(WorkflowModel):
+    kind: Literal["replenishment"] = "replenishment"
+    resource_id: str
+    effective_minute: Minute
+    quantity: Quantity
+
+
 class Scenario(WorkflowModel):
     hub_ids: tuple[str, ...]
     start_minute: Minute
@@ -66,6 +82,9 @@ class Scenario(WorkflowModel):
     trip_options: tuple[TripOption, ...]
     capacities: dict[str, Capacity]
     prior_reservations: dict[str, Quantity]
+    confirmed_replenishments: tuple[Replenishment, ...] = ()
+    committed_costs_rm: dict[str, Capacity] = Field(default_factory=dict)
+    source_digest: str | None = None
 
     @model_validator(mode="after")
     def validate_references(self) -> Self:
@@ -80,6 +99,8 @@ class Scenario(WorkflowModel):
         known_resources = self.capacities.keys() | {f"trip:{trip_id}" for _, trip_id in options}
         if self.prior_reservations.keys() - known_resources:
             raise ValueError("Prior reservations reference an unknown resource.")
+        if any(item.resource_id not in self.capacities for item in self.confirmed_replenishments):
+            raise ValueError("Replenishment references an unknown resource.")
         for key, quantity in self.prior_reservations.items():
             if quantity > self.capacities.get(key, 1):
                 raise ValueError(f"Prior reservations exceed capacity for {key}.")
@@ -120,13 +141,6 @@ class TruckDelay(WorkflowModel):
     kind: Literal["truck_delay"] = "truck_delay"
     resource_id: str
     available_minute: Minute
-
-
-class Replenishment(WorkflowModel):
-    kind: Literal["replenishment"] = "replenishment"
-    resource_id: str
-    effective_minute: Minute
-    quantity: Quantity
 
 
 OperationalChange = Annotated[CustomerConsent | TruckDelay | Replenishment, Field(discriminator="kind")]
@@ -184,6 +198,7 @@ class PlanningSnapshot(WorkflowModel):
     hypothetical: bool = False
     current_minute: Minute
     access_state: dict[str, HubAccess]
+    gate_access: dict[str, dict[str, HubAccess]] = Field(default_factory=dict)
     confirmed_events: tuple[ConfirmedEvent, ...]
     confirmed_changes: tuple[ConfirmedChange, ...] = ()
     replan_reason: str | None = None
@@ -193,6 +208,7 @@ class PlanningSnapshot(WorkflowModel):
     trips: tuple[TripOption, ...]
     candidate_trips: tuple[TripOption, ...]
     residual_resources: dict[str, Capacity]
+    committed_costs_rm: dict[str, Capacity] = Field(default_factory=dict)
     stock_limits: tuple[StockLimit, ...] = ()
     fixed_approvals: tuple[ApprovedAssignment, ...]
     review_required: tuple[AssignmentReview, ...]
@@ -229,6 +245,7 @@ class PlanResult(ApprovalPlan):
     status: Literal["FEASIBLE", "OPTIMAL"]
     skipped_order_ids: tuple[str, ...]
     totals: PlanTotals
+    ledger_rm: dict[str, Capacity] | None = None
 
 
 class CheckResult(WorkflowModel):

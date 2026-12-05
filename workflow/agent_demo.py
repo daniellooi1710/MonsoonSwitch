@@ -6,9 +6,10 @@ from datetime import datetime
 from agent import ExtractionError, IncidentDraft, ReportContext, interpret_message
 from agent.orchestration import run_agent
 
-from .demo import SAMPLE_CLOSURE_REPORT, demo_scenario, sample_closure_draft
+from .demo import SAMPLE_CLOSURE_REPORT
 from .planning_tools import PlanningTools, diff_plans
-from .store import IncidentWorkflow, StaleSnapshotError
+from .shared import SharedDispatch
+from .store import StaleSnapshotError
 
 
 def main() -> int:
@@ -16,13 +17,15 @@ def main() -> int:
     parser.add_argument("--live", action="store_true", help="Use the configured OpenAI API for extraction and tools.")
     args = parser.parse_args()
     failed = False
-    scenario = demo_scenario()
-    workflow = IncidentWorkflow(scenario)
+    workflow = SharedDispatch("micro")
     try:
         normal = workflow.current_snapshot()
-        draft = sample_closure_draft()
+        draft = IncidentDraft(hub_id="A", event_type="restriction", access_direction="inbound",
+                              effective_minute=500, reported_minute=500, reopening_estimate_minute=720,
+                              reopening_certainty="tentative", evidence=SAMPLE_CLOSURE_REPORT)
         if args.live:
-            context = ReportContext(hub_ids=scenario.hub_ids, reported_at=datetime.fromisoformat("2026-12-05T09:00:00+08:00"))
+            context = ReportContext(hub_ids=tuple(normal.access_state),
+                                    reported_at=datetime.fromisoformat("2026-12-05T08:20:00+08:00"))
             try:
                 extracted = interpret_message(SAMPLE_CLOSURE_REPORT, context)
                 print("Live extraction", extracted.model_dump_json())
@@ -46,12 +49,12 @@ def main() -> int:
         chosen = comparison.optimized
         approved = workflow.approve_plan(chosen, closed.version)
 
-        reopening = IncidentDraft(hub_id="Hub A", event_type="reopening", access_direction="inbound",
-                                  effective_minute=735, reported_minute=735, evidence="Akses masuk Hub A sudah pulih.")
-        planning = PlanningTools(workflow, scenarios={"reopen_at_1215": reopening})
+        reopening = IncidentDraft(hub_id="A", event_type="reopening", access_direction="inbound",
+                                  effective_minute=635, reported_minute=635, evidence="Akses masuk Hub A sudah pulih.")
+        planning = PlanningTools(workflow, scenarios={"reopen_at_1035": reopening})
         if args.live:
             run = run_agent(
-                "Check the actual snapshot, test the authorized reopen_at_1215 scenario, and draft notices for the approved plan.",
+                "Check the actual snapshot, test the authorized reopen_at_1035 scenario, and draft notices for the approved plan.",
                 planning, approved_plan_ids=(chosen.plan_id,),
             )
             print("Live Responses trace", [item.model_dump() for item in run.trace])
@@ -59,7 +62,7 @@ def main() -> int:
             if run.status != "completed" or not {"simulate_scenario", "draft_updates"} <= completed_tools:
                 failed = True
                 print(run.message or "Live run did not return both the what-if and notice drafts.")
-        hypothetical = planning.simulate_scenario(approved.version, "reopen_at_1215")
+        hypothetical = planning.simulate_scenario(approved.version, "reopen_at_1035")
         assert workflow.current_snapshot() == approved
         print(f"What-if gained {hypothetical['added']} while the actual snapshot stayed at version {approved.version}.")
 

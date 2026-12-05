@@ -6,7 +6,6 @@ from pydantic import ValidationError
 
 from agent import IncidentDraft
 
-from .demo_planner import greedy_plan, solve
 from .models import ApprovalPlan, CheckResult, PlanningSnapshot, PlanResult, Policy, ScenarioChange, WorkflowModel
 from .store import IncidentWorkflow, StaleSnapshotError, WorkflowError, trip_blockers
 
@@ -63,15 +62,15 @@ class PlanningTools:
         draft: IncidentDraft | None = None,
         scenarios: Mapping[str, ScenarioChange] | None = None,
         policy: Policy = "mandatory_first",
-        greedy: Callable[[PlanningSnapshot, Policy], PlanResult] = greedy_plan,
-        optimize: Callable[[PlanningSnapshot, Policy], PlanResult] = solve,
+        greedy: Callable[[PlanningSnapshot, Policy], PlanResult] | None = None,
+        optimize: Callable[[PlanningSnapshot, Policy], PlanResult] | None = None,
     ):
         self.workflow = workflow
         self.snapshot = workflow.current_snapshot()
         self.policy = policy
         self.draft = draft.model_copy(deep=True) if draft is not None else None
         self.scenarios = {key: change.model_copy(deep=True) for key, change in (scenarios or {}).items()}
-        self._planners = {"greedy": greedy, "optimized": optimize}
+        self._planners = {"greedy": greedy or workflow.greedy_plan, "optimized": optimize or workflow.optimize_plan}
         self._comparisons: dict[str, PlanComparison] = {}
         self._plans: dict[str, tuple[PlanningSnapshot, PlanResult]] = {}
         self._simulations: dict[str, PlanningSnapshot] = {}
@@ -88,9 +87,12 @@ class PlanningTools:
         return {
             "version": snapshot.version, "current_minute": snapshot.current_minute,
             "hub_access": {key: value.model_dump() for key, value in snapshot.access_state.items()},
+            "gate_access": {hub: {gate: access.model_dump() for gate, access in gates.items()}
+                            for hub, gates in snapshot.gate_access.items()},
             "affected_order_ids": snapshot.affected_order_ids,
             "open_order_ids": [order.order_id for order in snapshot.open_orders],
             "fixed_approvals": [item.model_dump() for item in snapshot.fixed_approvals],
+            "committed_costs_rm": snapshot.committed_costs_rm.copy(),
             "review_required": [item.model_dump() for item in snapshot.review_required],
             "eligible_count": len(snapshot.trips), "replan_reason": snapshot.replan_reason,
             "tentative_estimates": [
@@ -115,8 +117,10 @@ class PlanningTools:
         snapshot = self._at_version(None)
         if event_draft != "current_draft" or self.draft is None:
             raise WorkflowError("No incident draft was supplied for this run.")
-        if any(field is None for field in (self.draft.hub_id, self.draft.event_type,
-                                           self.draft.access_direction, self.draft.effective_minute)):
+        unknown_gate = (self.draft.gate_id is not None
+                        and self.draft.gate_id not in snapshot.gate_access.get(self.draft.hub_id, {}))
+        if unknown_gate or any(field is None for field in (self.draft.hub_id, self.draft.event_type,
+                                                           self.draft.access_direction, self.draft.effective_minute)):
             return {"status": "draft_needs_review", "questions": self.draft.questions}
         return {
             **self._impact(snapshot, self.workflow.simulate_scenario(snapshot, self.draft)),
@@ -146,7 +150,7 @@ class PlanningTools:
             ), default=None)
             self._comparisons[snapshot.scenario_id] = PlanComparison(
                 greedy=candidates.get("greedy"), optimized=candidates.get("optimized"), errors=errors,
-                recommended_plan_id=recommended.plan_id if recommended is not None else None,
+                recommended_plan_id=recommended.plan_id if recommended is not None and not errors else None,
             )
         return self._comparisons[snapshot.scenario_id]
 
@@ -206,6 +210,7 @@ class PlanningTools:
         return {
             "plan_id": plan_id, "snapshot_version": snapshot.version, "hypothetical": snapshot.hypothetical,
             "status": plan.status, "strategy": plan.strategy, "totals": plan.totals.model_dump(),
+            "ledger_rm": plan.ledger_rm,
             "assignments": [item.model_dump() for item in plan.assignments],
             "unassigned": [self.list_blockers(order_id, plan_id) for order_id in plan.skipped_order_ids],
         }

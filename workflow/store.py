@@ -29,6 +29,7 @@ from .models import (
     Order,
     PlanningSnapshot,
     PlanResult,
+    Policy,
     Replenishment,
     Scenario,
     ScenarioChange,
@@ -58,12 +59,16 @@ class _State(WorkflowModel):
 
 
 def _access_open(
-    events: tuple[ConfirmedEvent, ...], hub_id: str, direction: Literal["inbound", "outbound"], minute: int
+    events: tuple[ConfirmedEvent, ...], hub_id: str, direction: Literal["inbound", "outbound"], minute: int,
+    gate_id: str | None = None,
 ) -> bool:
+    if gate_id is not None and not _access_open(events, hub_id, direction, minute):
+        return False
     effective_event = max(
         (
             event for event in events
             if event.hub_id == hub_id
+            and event.draft.gate_id == gate_id
             and event.access_direction in (direction, "both")
             and event.effective_minute <= minute
         ),
@@ -74,9 +79,11 @@ def _access_open(
 
 
 def _trip_has_access(trip: TripOption, events: tuple[ConfirmedEvent, ...]) -> bool:
-    return (
-        (trip.inbound_minute is None or _access_open(events, trip.hub_id, "inbound", trip.inbound_minute))
-        and _access_open(events, trip.hub_id, "outbound", trip.departure_minute)
+    checkpoints = (("inbound", trip.inbound_minute), ("outbound", trip.departure_minute),
+                   ("inbound", trip.return_access_minute))
+    return all(
+        _access_open(events, trip.hub_id, direction, minute, trip.gate_id)
+        for direction, minute in checkpoints if minute is not None
     )
 
 
@@ -99,7 +106,7 @@ def _restriction_reason(
         for entry in changes if isinstance(entry.change, TruckDelay)
     }
     if any(
-        resource_id in trip.reservations
+        trip.uses_resource(resource_id)
         and entry.confirmed_minute <= trip.start_minute < entry.change.available_minute
         for resource_id, entry in delays.items()
     ):
@@ -108,6 +115,17 @@ def _restriction_reason(
 
 
 def trip_blockers(snapshot: PlanningSnapshot, trip: TripOption, available: dict[str, int]) -> tuple[str, ...]:
+    if trip.static_issue:
+        return (trip.static_issue,)
+    if snapshot.current_minute < trip.available_from:
+        return ("TRIP_NOT_YET_AVAILABLE",)
+    if trip.requires_confirmed_reopening and not any(
+        event.event_type == "reopening" and event.hub_id == trip.hub_id
+        and event.draft.gate_id in (None, trip.gate_id) and event.access_direction in ("both", "inbound")
+        and event.effective_minute <= min(snapshot.current_minute, trip.start_minute)
+        for event in snapshot.confirmed_events
+    ):
+        return ("REOPENING_UNCONFIRMED",)
     order = next(order for order in snapshot.orders if order.order_id == trip.order_id)
     reason = _restriction_reason(trip, order, snapshot.confirmed_events, snapshot.confirmed_changes)
     if reason is not None:
@@ -133,6 +151,10 @@ class IncidentWorkflow:
         self._scenario = Scenario.model_validate_json(scenario.model_dump_json())
         self._orders = {order.order_id: order for order in self._scenario.orders}
         self._trips = {(trip.order_id, trip.trip_id): trip for trip in self._scenario.trip_options}
+        self._truck_resources = {f"truck:{trip.truck_id}" for trip in self._trips.values() if trip.truck_id is not None}
+        self._gates = {hub: sorted({trip.gate_id for trip in self._trips.values()
+                                    if trip.hub_id == hub and trip.gate_id is not None})
+                       for hub in self._scenario.hub_ids}
         self._capacity = {f"trip:{trip_id}": 1 for _, trip_id in self._trips}
         self._capacity.update(self._scenario.capacities)
         _reserve(self._capacity, self._scenario.prior_reservations)
@@ -210,7 +232,8 @@ class IncidentWorkflow:
 
     def _snapshot(self, version: int, state: _State, *, hypothetical: bool = False) -> PlanningSnapshot:
         residual = self._capacity.copy()
-        arrivals = [entry.change for entry in state.confirmed_changes if isinstance(entry.change, Replenishment)]
+        arrivals = [*self._scenario.confirmed_replenishments,
+                    *(entry.change for entry in state.confirmed_changes if isinstance(entry.change, Replenishment))]
         for arrival in arrivals:
             residual[arrival.resource_id] += arrival.quantity
         fixed_ids = {assignment.order_id for assignment in state.approvals}
@@ -229,18 +252,20 @@ class IncidentWorkflow:
                 )
                 stock_limits.append(StockLimit(resource_id=resource_id, minute=minute, available=available))
         orders = self._updated_orders(state.confirmed_changes)
+
+        def access(hub_id, gate_id=None):
+            return HubAccess(
+                inbound=_access_open(state.confirmed_events, hub_id, "inbound", state.current_minute, gate_id),
+                outbound=_access_open(state.confirmed_events, hub_id, "outbound", state.current_minute, gate_id),
+            )
+
         snapshot = PlanningSnapshot(
             version=version,
             scenario_id=f"what-if:{uuid4().hex}" if hypothetical else self._scenario_id,
             hypothetical=hypothetical,
             current_minute=state.current_minute,
-            access_state={
-                hub_id: HubAccess(
-                    inbound=_access_open(state.confirmed_events, hub_id, "inbound", state.current_minute),
-                    outbound=_access_open(state.confirmed_events, hub_id, "outbound", state.current_minute),
-                )
-                for hub_id in self._scenario.hub_ids
-            },
+            access_state={hub: access(hub) for hub in self._scenario.hub_ids},
+            gate_access={hub: {gate: access(hub, gate) for gate in gates} for hub, gates in self._gates.items() if gates},
             confirmed_events=state.confirmed_events,
             confirmed_changes=state.confirmed_changes,
             replan_reason=state.replan_reason,
@@ -250,6 +275,7 @@ class IncidentWorkflow:
             trips=(),
             candidate_trips=tuple(self._trips.values()),
             residual_resources=residual,
+            committed_costs_rm=self._scenario.committed_costs_rm,
             stock_limits=tuple(stock_limits),
             fixed_approvals=state.approvals,
             review_required=tuple(state.reviews.values()),
@@ -263,6 +289,16 @@ class IncidentWorkflow:
     def current_snapshot(self) -> PlanningSnapshot:
         with self._lock:
             return self._snapshot(*self._load())
+
+    def greedy_plan(self, snapshot: PlanningSnapshot, policy: Policy) -> PlanResult:
+        from .demo_planner import greedy_plan
+
+        return greedy_plan(snapshot, policy)
+
+    def optimize_plan(self, snapshot: PlanningSnapshot, policy: Policy) -> PlanResult:
+        from .demo_planner import solve
+
+        return solve(snapshot, policy)
 
     def check_plan(self, snapshot: PlanningSnapshot, plan: ApprovalPlan) -> CheckResult:
         checked = check_plan(snapshot, plan)
@@ -285,6 +321,8 @@ class IncidentWorkflow:
             draft = IncidentDraft.model_validate(change)
             if draft.hub_id not in self._scenario.hub_ids:
                 raise WorkflowError("Select a known hub before confirming.")
+            if draft.gate_id is not None and draft.gate_id not in self._gates[draft.hub_id]:
+                raise WorkflowError("Select a known gate at the affected hub before confirming.")
             if draft.event_type is None or draft.access_direction is None or draft.effective_minute is None:
                 raise WorkflowError("Confirm the event type, access direction, and effective time.")
             if draft.event_type == "reopening" and draft.reopening_certainty == "tentative":
@@ -314,11 +352,12 @@ class IncidentWorkflow:
                 affected.add(change.order_id)
             else:
                 prefix = "truck:" if isinstance(change, TruckDelay) else "stock:"
-                if change.resource_id not in self._capacity or not change.resource_id.startswith(prefix):
+                physical_truck = isinstance(change, TruckDelay) and change.resource_id in self._truck_resources
+                if not physical_truck and (change.resource_id not in self._capacity or not change.resource_id.startswith(prefix)):
                     raise WorkflowError("Select a known resource of the correct type.")
                 if isinstance(change, TruckDelay) and change.available_minute < now_minute:
                     raise WorkflowError("Truck availability precedes the confirmation time.")
-                affected.update(trip.order_id for trip in self._trips.values() if change.resource_id in trip.reservations)
+                affected.update(trip.order_id for trip in self._trips.values() if trip.uses_resource(change.resource_id))
             changes = (*changes, ConfirmedChange(version=version, confirmed_minute=now_minute, change=change))
             replan_reason = change.kind
 

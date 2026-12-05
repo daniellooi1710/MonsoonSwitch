@@ -8,11 +8,12 @@ from .models import (
     ScenarioChange, TruckDelay,
 )
 from .store import IncidentWorkflow, StaleSnapshotError, WorkflowError
+from .shared import SharedDispatch
 
 
 __all__ = [
     "ApprovalPlan", "Assignment", "CustomerConsent", "IncidentWorkflow", "PlanningSnapshot", "PlanResult",
-    "Replenishment", "Scenario", "StaleSnapshotError", "TruckDelay", "WorkflowError", "approve_plan",
+    "Replenishment", "Scenario", "SharedDispatch", "StaleSnapshotError", "TruckDelay", "WorkflowError", "approve_plan",
     "confirm_change", "confirm_event", "current_snapshot", "demo_scenario", "draft_updates", "request_replan",
     "reset_scenario", "simulate_scenario",
 ]
