@@ -28,6 +28,20 @@ def test_shared_micro_replanning_preserves_existing_approvals():
         assert plan["orders"]["L"]["cost"] == (6 if recovery_trip else 15)
 
 
+@pytest.mark.parametrize("minute", [525, 635], ids=["during-loading", "after-reopening"])
+def test_elapsed_trips_require_an_exact_valid_approval(minute):
+    snapshot = load_scenario(minute)
+    snapshot["fixed_assignments"] = {"U": "D-U"}
+    plan = optimise(snapshot)
+    assert check_plan(snapshot, plan) == []
+    assert plan["orders"]["U"]["trip_id"] == "D-U"
+    assert plan["orders"]["F"]["trip_id"] is None
+
+    snapshot["fixed_assignments"] = {"U": "A-U"}  # Hub A was closed at loading.
+    with pytest.raises(ValueError, match="Fixed trip A-U is ineligible"):
+        optimise(snapshot)
+
+
 @pytest.mark.parametrize("name", ["smoke", "main"])
 @pytest.mark.parametrize("closure", ["normal", "A-east", "A"])
 def test_shared_seeded_plans_pass_independent_checker(name, closure):
