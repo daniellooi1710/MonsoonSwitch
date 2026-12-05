@@ -111,3 +111,77 @@ def test_edits_and_approval_guards(monkeypatch):
     widget(ui.button, "Refresh comparison").click().run()
     assert any("Checker rejected" in e.value for e in ui.error)
     assert widget(ui.button, "Approve CP-SAT plan").disabled
+
+
+def test_dispatch_day_dashboard_rehearsal_through_close():
+    ui = app()
+    ui.selectbox(key="dataset").select("dispatch_day").run()
+
+    def advance(minute):
+        widget(ui.number_input, "Minute of day").set_value(minute).run()
+        click(ui, "Advance clock")
+
+    def report(event_id, *, discard_first=False):
+        section(ui, "Change inputs")
+        widget(ui.selectbox, "Change type").select("Reported change").run()
+        widget(ui.selectbox, "Rehearsal report").select(event_id).run()
+        click(ui, "Preview change")
+        assert not any(b.label == "Approve CP-SAT plan" for b in ui.button)
+        if discard_first:
+            click(ui, "Discard preview")
+            click(ui, "Preview change")
+        click(ui, "Confirm change")
+
+    assert ui.metric[1].value == "RM100"
+    board = ui.dataframe[0].value
+    assert set(board["Order / booking"]) == {"SUP", "MEAL", "G1"}
+    assert ui.dataframe[1].value.iloc[0]["Order / booking"] == "LOCK"
+    click(ui, "Next event")  # 500, A2 closure
+    report("close-a2")
+    assert ui.metric[1].value == "RM176"
+    advance(515)
+    report("withdraw-milk")
+    advance(518)
+    assert ui.metric[1].value == "RM192"
+    click(ui, "Approve CP-SAT plan")
+    advance(527)
+    section(ui, "Finance")
+    assert widget(ui.metric, "Earned revenue").value == "RM0"
+    assert widget(ui.metric, "Trip charges").value == "RM36"
+    advance(551)
+    assert widget(ui.metric, "Earned revenue").value == "RM600"
+    assert ui.dataframe[0].value.set_index("Order").loc["MEAL", "foregone margin"] == "RM108"
+    advance(565)
+    report("grocer-consent", discard_first=True)
+    advance(600)
+    report("receive-milk")
+    advance(606)
+    assert ui.metric[1].value == "RM214"
+    click(ui, "Approve CP-SAT plan")
+    advance(620)
+    report("restore-a2")
+    section(ui, "Dispatch board")
+    board = ui.dataframe[0].value.set_index("Order / booking")
+    assert list(board.loc["G1", ["Status", "Truck", "Service"]]) == ["Dispatched", "BT1", "10:26"]
+    assert list(board.loc["G2", ["Status", "Truck", "Service"]]) == ["Approved", "BT1", "11:05"]
+    widget(ui.number_input, "Minute of day").set_value(565).run()
+    click(ui, "View recorded minute")
+    assert widget(ui.button, "Approve CP-SAT plan").disabled
+    assert "G2" not in set(ui.dataframe[0].value["Order / booking"])
+    section(ui, "Depots")
+    widget(ui.selectbox, "Depot").select("B").run()
+    assert ui.dataframe[0].value.set_index("SKU").loc["MILK", "Available now"] == 0
+    click(ui, "Return to live")
+    advance(700)
+    section(ui, "Orders")
+    widget(ui.text_input, "Find order or customer").set_value("grocer").run()
+    assert set(widget(ui.selectbox, "Inspect order").options) == {"G1", "G2"}
+    section(ui, "Finance")
+    assert widget(ui.metric, "Earned revenue").value == "RM1,032"
+    assert widget(ui.metric, "Order contribution").value == "RM254"
+    assert widget(ui.metric, "Trip charges").value == "RM100"
+    rows = ui.dataframe[0].value.set_index("Order")
+    assert list(rows.loc[["SUP", "MEAL", "G1", "G2"], "order contribution"]) == ["RM180", "RM0", "RM58", "RM16"]
+    assert rows.loc["G1", "actual fee"] == "RM6"
+    assert ui.dataframe[-1].value.iloc[0]["Committed cost"] == "RM18"
+    assert widget(ui.button, "Approve CP-SAT plan").disabled

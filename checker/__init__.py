@@ -113,6 +113,8 @@ def greedy_plan(snapshot: dict, policy: str | dict | None = None) -> PlanResult:
     }
     if "products" in snapshot:
         plan["ledger"] = _plan_ledger(snapshot, [row["ledger"] for row in results.values()])
+    if snapshot.get("name") == "dispatch_day":
+        plan["snapshot_version"] = snapshot_version(snapshot)
     return plan
 
 
@@ -120,6 +122,8 @@ def check_plan(snapshot: dict, plan: PlanResult) -> list[str]:
     """Rebuild resource use and costs. An empty list means the plan is valid."""
     dispatch_day = snapshot.get("name") == "dispatch_day"
     issues = _dispatch_source_issues(snapshot) if dispatch_day else []
+    if "snapshot_version" in plan and plan["snapshot_version"] != snapshot_version(snapshot):
+        issues.append("Plan belongs to a different snapshot")
     resources = _ResourceUse(snapshot)
     approved = set(snapshot["reservations"])
     reservations = plan["reservation_ids"]
@@ -190,7 +194,8 @@ def _dispatch_source_issues(snapshot: dict) -> list[str]:
     for event in snapshot["operations"]:
         if event["kind"] == "receipt" and event["reported_minute"] <= snapshot["minute"]:
             receipts[event["receipt_id"]] = (
-                event["effective_minute"], event["quantity"], event["confirmed"], "B", "MILK"
+                event["effective_minute"], event["quantity"], event["confirmed"],
+                event.get("hub", "B"), event.get("sku", "MILK")
             )
     reported = snapshot["replenishments"]
     by_id = {r["id"]: (r["minute"], r["quantity"], r["confirmed"], r["hub"], r["sku"]) for r in reported}
@@ -310,6 +315,8 @@ def verified_solver_plan(snapshot: dict, result) -> PlanResult:
         raise ValueError("Solver cohort service counts disagree")
 
     plan = {"orders": rows, "reservation_ids": sorted(snapshot["reservations"]), "total_cost": total}
+    if snapshot.get("name") == "dispatch_day":
+        plan["snapshot_version"] = result.snapshot_version
     if "products" in snapshot:
         if (integer_rm(result.expected_revenue_rm), integer_rm(result.expected_margin_rm)) != (revenue, margin):
             raise ValueError("Solver cohort expected revenue or margin disagrees")

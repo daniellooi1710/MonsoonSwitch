@@ -21,10 +21,20 @@ def _direct_trip(source, order_id, truck, bay, start):
     lane = source["travel"].get(hub, {}).get(order["customer"])
     if vehicle["hub"] != hub or lane is None or start not in source["appointments"][bay]:
         return None
+    rates = source["tariffs"]
+    tariff = {"per_km": rates["rm_per_km"], "manpower": rates["driver_rm_per_trip"],
+              "loading": rates["loading_rm_per_trip"]}
+    row = build_direct_trip(order_id, order, truck, vehicle["driver"], bay, slot, start, lane,
+                            order["service_minutes"], tariff)
+    return {**row, "sku": dict(order["sku"])}
+
+
+def build_direct_trip(order_id, order, truck, driver, bay, slot, start, lane, service_minutes, tariff):
+    """Time and price one direct appointment, including any wait for receiving."""
     rate = slot["cartons_per_minute"]
     if type(rate) is not int or rate <= 0:
         raise ValueError(f"Expected a positive integer loading rate at {bay}")
-    for value in (start, slot["base_minutes"], lane["minutes"], lane["km"], order["service_minutes"],
+    for value in (start, slot["base_minutes"], lane["minutes"], lane["km"], service_minutes,
                   *order["window"], *order["sku"].values()):
         if type(value) is not int or value < 0:
             raise ValueError(f"Invalid quantity, distance or time for {order_id} at {bay}: {value!r}")
@@ -32,17 +42,16 @@ def _direct_trip(source, order_id, truck, bay, start):
     depart = start + slot["base_minutes"] + (cartons + rate - 1) // rate
     site = depart + lane["minutes"]
     service = max(site, order["window"][0])
-    service_end = service + order["service_minutes"]
-    tariff = source["tariffs"]
+    service_end = service + service_minutes
     return {
-        "order": order_id, "hub": hub, "truck": truck, "driver": vehicle["driver"],
+        "order": order_id, "hub": slot["hub"], "truck": truck, "driver": driver,
         "slot": bay, "start": start, "depart": depart, "site_arrival": site,
         "arrive": service, "service_end": service_end, "end": service_end + lane["minutes"],
-        "distance_km": lane["km"], "sku": dict(order["sku"]),
+        "distance_km": lane["km"],
         "incremental_costs": {
-            "transport": 2 * lane["km"] * integer_rm(tariff["rm_per_km"]),
-            "manpower": integer_rm(tariff["driver_rm_per_trip"]),
-            "loading": integer_rm(tariff["loading_rm_per_trip"]),
+            "transport": 2 * lane["km"] * integer_rm(tariff["per_km"]),
+            "manpower": integer_rm(tariff["manpower"]),
+            "loading": integer_rm(tariff["loading"]),
         },
     }
 

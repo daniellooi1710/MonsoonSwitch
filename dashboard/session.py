@@ -3,7 +3,8 @@
 from dataclasses import dataclass, field
 
 from data import load_scenario
-from workflow import SharedDispatch, WorkflowError
+from workflow import DayEvent, SharedDispatch, WorkflowError
+from workflow.day_events import DaySnapshot
 from workflow.models import PlanningSnapshot, ScenarioChange
 from workflow.planning_tools import PlanComparison, PlanningTools
 
@@ -20,10 +21,10 @@ class Review:
 @dataclass
 class Preview:
     base_version: int
-    change: ScenarioChange
+    change: ScenarioChange | DayEvent
     label: str
     plans: PlanComparison
-    impact: dict
+    snapshot: PlanningSnapshot
 
 
 @dataclass
@@ -34,26 +35,34 @@ class DispatchSession:
 
     def __post_init__(self):
         self.source = load_scenario(self.dataset)
-        self.script = load_scenario(self.dataset, minute=1439)["events"]
+        self.script = [] if self.dataset == "dispatch_day" else load_scenario(self.dataset, minute=1439)["events"]
         self.store = SharedDispatch(self.dataset)
         self.record("Opening")
 
-    def record(self, label, notices=()):
-        tools = PlanningTools(self.store)
-        snapshot = tools.snapshot
-        pair = tools.compare_plans(snapshot.version, tools.policy)
+    def source_for(self, snapshot):
+        return snapshot.planning_source if isinstance(snapshot, DaySnapshot) else self.source
+
+    def review(self, snapshot, label, notices=()):
+        tools = PlanningTools(self.store, snapshot=snapshot)
+        pair = tools.compare_snapshot(snapshot, tools.policy)
         blockers = {}
         for plan in (pair.greedy, pair.optimized):
             if plan:
                 for order_id in plan.skipped_order_ids:
                     blockers[plan.plan_id, order_id] = tools.list_blockers(order_id, plan.plan_id)["trips"]
-        self.history.append(Review(snapshot, pair, label, blockers, notices))
+        return Review(snapshot, pair, label, blockers, notices)
+
+    def record(self, label, notices=(), snapshot=None):
+        self.history.append(self.review(snapshot or self.store.current_snapshot(), label, notices))
         self.preview = None
 
     def preview_change(self, change, label, version):
-        tools = PlanningTools(self.store, scenarios={"edit": change})
-        impact = tools.simulate_scenario(version, "edit")
-        self.preview = Preview(version, change, label, PlanComparison.model_validate(impact["comparison"]), impact)
+        before = self.store.current_snapshot()
+        if before.version != version:
+            raise WorkflowError("Refresh the live comparison before previewing a change.")
+        after = self.store.simulate_scenario(before, change)
+        plans = PlanningTools(self.store, snapshot=after).compare_snapshot(after, "mandatory_first")
+        self.preview = Preview(version, change, label, plans, after)
 
     def confirm_preview(self):
         preview = self.preview
@@ -67,5 +76,6 @@ class DispatchSession:
         if (self.preview or review is not self.history[-1] or pair.errors or not pair.greedy
                 or not pair.optimized or plan != pair.optimized):
             raise WorkflowError("Approval requires a current, checked comparison.")
-        self.store.approve_plan(plan, review.snapshot.version)
-        self.record("Approved CP-SAT plan", self.store.draft_updates(plan.plan_id))
+        approved = self.store.approve_plan(plan, review.snapshot.version)
+        notices = () if isinstance(approved, DaySnapshot) else self.store.draft_updates(plan.plan_id)
+        self.record("Approved CP-SAT plan", notices, approved)

@@ -9,8 +9,6 @@ from data import dispatch_day_alternative, dispatch_day_script, dispatch_day_sna
 from data.finance import execution_ledger
 from solver import optimise
 from tests.benchmark_verification import build_plan
-from data import dispatch_day_script, dispatch_day_snapshot, load_scenario
-from solver import optimise
 
 
 KEY = json.loads((Path(__file__).resolve().parents[1] / "data/dispatch_day_expected.json").read_text())

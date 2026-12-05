@@ -6,6 +6,7 @@ import streamlit as st
 from pydantic import ValidationError
 
 from agent import IncidentDraft
+from dashboard.day import day_clock, day_editor
 from dashboard.session import DispatchSession
 from dashboard.views import board, clock, depot_panel, finance_panel, forecasts, money, orders_panel, preview_panel
 from workflow import CustomerConsent, Replenishment, TruckDelay, WorkflowError
@@ -117,6 +118,7 @@ def playback(history):
 
 def switch_dataset():
     set_position(None)
+    st.session_state.day_history_minute = None
 
 
 def main():
@@ -125,14 +127,14 @@ def main():
     state.setdefault("runs", {})
     state.setdefault("position", None)
     state.setdefault("playing", False)
-    dataset = st.sidebar.selectbox("Dataset", ("micro", "smoke", "main"), key="dataset", on_change=switch_dataset)
+    dataset = st.sidebar.selectbox("Dataset", ("micro", "smoke", "main", "dispatch_day"), key="dataset", on_change=switch_dataset)
     if dataset not in state.runs:
         state.runs[dataset] = DispatchSession(dataset)
     run = state.runs[dataset]
     if st.sidebar.button("Reset this scenario"):
         run.store.close()
         del state.runs[dataset]
-        set_position(None)
+        switch_dataset()
         st.rerun()
 
     st.title("Monsoon Switch")
@@ -163,9 +165,10 @@ def main():
             set_position(None)
             st.rerun()
 
-    review = playback(run.history)
+    day = dataset == "dispatch_day"
+    review = day_clock(run) if day else playback(run.history)
     snap = review.snapshot
-    live = state.position is None
+    live = snap.view == "live" if day else state.position is None
     st.caption(f"{dataset} · {'Live' if live else 'Historical'} · {clock(snap.current_minute)} MYT · "
                f"minute {snap.current_minute} · version {snap.version} · {len(snap.orders)} orders")
     st.subheader("Recovery plans")
@@ -174,8 +177,9 @@ def main():
     if plan:
         st.caption(f"CP-SAT new assignments · {money(plan.totals.new_assignment_cost_rm)}")
     checked = not review.plans.errors and plan is not None and review.plans.greedy is not None
+    closed = day and all(s["status"] in ("delivered", "cancelled") for s in snap.order_states.values())
     if st.button("Approve CP-SAT plan", key=f"approve_{plan.plan_id if plan else 'none'}",
-                 disabled=not (live and checked and not stale and review.label != "Approved CP-SAT plan")):
+                 disabled=closed or not (live and checked and not stale and review.label != "Approved CP-SAT plan")):
         run.approve(review, plan)
         st.rerun()
 
@@ -193,7 +197,10 @@ def main():
     elif section == "Depots":
         depot_panel(run, review)
     elif live and not stale:
-        change_editor(run, review)
+        if day:
+            day_editor(run, review)
+        else:
+            change_editor(run, review)
     else:
         st.info("Return to the current live checkpoint to preview a change.")
 

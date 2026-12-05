@@ -130,6 +130,9 @@ class DispatchDay(SQLiteWorkflow, SharedDispatch):
         orders = deepcopy(run["orders"])
         for key, state in orders.items():
             state["terms"] = deepcopy(source["orders"][key])
+            if state["status"] in ("dispatched", "servicing") and not state["realised_rm"]:
+                # Older recorded days only stored the charge at delivery.
+                state["realised_rm"] = execution.realised(state["terms"], state)
             totals.update(state["realised_rm"])
         commitments = {key: {**row, "status": "returned" if row["end"] <= run["minute"] else
                              "dispatched" if row["depart"] <= run["minute"] else
