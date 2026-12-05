@@ -22,9 +22,7 @@ def sample_closure_draft() -> IncidentDraft:
     )
 
 
-def _trip(
-    order_id: str, trip_id: str, hub: str, start: int, departure: int, arrival: int
-) -> TripOption:
+def _trip(order_id: str, trip_id: str, hub: str, start: int, departure: int, arrival: int, cost: int) -> TripOption:
     return TripOption(
         order_id=order_id,
         trip_id=trip_id,
@@ -33,6 +31,7 @@ def _trip(
         inbound_minute=start,
         departure_minute=departure,
         arrival_minute=arrival,
+        cost_rm=cost,
         reservations={
             f"stock:{hub}:produce": 2,
             f"truck:{trip_id}": 1,
@@ -45,22 +44,22 @@ def _trip(
 def demo_scenario() -> Scenario:
     orders = (
         Order(order_id="U", original_trip_id="A-U", receiving_start_minute=570,
-              receiving_end_minute=660, sla_minute=625, late_allowed=False),
+              receiving_end_minute=660, sla_minute=625, late_allowed=False, mandatory=True, unassigned_cost_rm=50),
         Order(order_id="F", original_trip_id="A-F", receiving_start_minute=610,
-              receiving_end_minute=630, sla_minute=630, late_allowed=False),
+              receiving_end_minute=630, sla_minute=630, late_allowed=False, unassigned_cost_rm=50),
         Order(order_id="L", original_trip_id="A-L", receiving_start_minute=600,
-              receiving_end_minute=840, sla_minute=670, late_allowed=True),
+              receiving_end_minute=840, sla_minute=670, late_allowed=True, unassigned_cost_rm=15),
     )
     trips = (
-        _trip("U", "A-U", "Hub A", 550, 560, 590),
-        _trip("F", "A-F", "Hub A", 560, 575, 615),
-        _trip("L", "A-L", "Hub A", 570, 585, 630),
-        _trip("U", "B-SHARED", "Hub B", 560, 575, 600),
-        _trip("F", "B-SHARED", "Hub B", 560, 575, 620),
-        _trip("U", "D-U", "Hub D", 560, 570, 605),
-        _trip("F", "D-F", "Hub D", 585, 600, 640),
-        _trip("L", "D-L", "Hub D", 710, 730, 770),
-        _trip("L", "A-L-LATE", "Hub A", 750, 765, 795),
+        _trip("U", "A-U", "Hub A", 550, 560, 590, 5),
+        _trip("F", "A-F", "Hub A", 560, 575, 615, 5),
+        _trip("L", "A-L", "Hub A", 570, 585, 630, 5),
+        _trip("U", "B-SHARED", "Hub B", 560, 575, 600, 10),
+        _trip("F", "B-SHARED", "Hub B", 560, 575, 620, 16),
+        _trip("U", "D-U", "Hub D", 560, 570, 605, 22),
+        _trip("F", "D-F", "Hub D", 585, 600, 640, 25),
+        _trip("L", "D-L", "Hub D", 710, 730, 770, 40),
+        _trip("L", "A-L-LATE", "Hub A", 750, 765, 795, 6),
     )
     prior = {"stock:Hub B:produce": 5, "truck:fixed": 1, "driver:fixed": 1, "loading:Hub B:fixed": 1}
     capacities = {key: 1 for trip in trips for key in trip.reservations}

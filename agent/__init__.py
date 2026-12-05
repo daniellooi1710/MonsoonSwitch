@@ -2,12 +2,13 @@
 
 import json
 import os
+from contextlib import ExitStack
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo
 
 from openai import OpenAI, OpenAIError
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 
 Minute = Annotated[int, Field(strict=True, ge=0, lt=1440)]
@@ -50,6 +51,14 @@ class _ReportedTime(BaseModel):
     kind: Literal["now", "noon", "clock", "offset"]
     minutes: int | None
     day_offset: int | None
+
+    @model_validator(mode="after")
+    def check_minutes(self) -> Self:
+        if (self.kind in ("clock", "offset")) != (self.minutes is not None):
+            raise ValueError("Only clock and offset times require a minutes value.")
+        if self.kind == "clock" and self.minutes is not None and not 0 <= self.minutes < 1440:
+            raise ValueError("A clock time must be on the planning day.")
+        return self
 
 
 class _ExtractedReport(BaseModel):
@@ -121,24 +130,24 @@ def interpret_message(
         raise ExtractionError("Enter a driver report or use manual entry.")
     reported_at = context.reported_at.astimezone(LOCAL_ZONE)
     try:
-        if client is None:
-            client = OpenAI(timeout=20.0, max_retries=0)
-        response = client.responses.parse(
-            model=os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"),
-            instructions=_INSTRUCTIONS,
-            input=json.dumps(
-                {
-                    "hub_ids": context.hub_ids,
-                    "reported_at": reported_at.isoformat(),
-                    "timezone": LOCAL_ZONE.key,
-                    "restricted_directions": context.restricted_directions,
-                    "report": text,
-                },
-                ensure_ascii=False,
-            ),
-            text_format=_ExtractedReport,
-            store=False,
-        )
+        with ExitStack() as stack:
+            api = client if client is not None else stack.enter_context(OpenAI(timeout=20.0, max_retries=0))
+            response = api.responses.parse(
+                model=os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"),
+                instructions=_INSTRUCTIONS,
+                input=json.dumps(
+                    {
+                        "hub_ids": context.hub_ids,
+                        "reported_at": reported_at.isoformat(),
+                        "timezone": LOCAL_ZONE.key,
+                        "restricted_directions": context.restricted_directions,
+                        "report": text,
+                    },
+                    ensure_ascii=False,
+                ),
+                text_format=_ExtractedReport,
+                store=False,
+            )
         extracted = response.output_parsed
         if response.status != "completed" or extracted is None:
             raise ExtractionError("The model returned no complete incident draft. Use manual entry.")
@@ -146,11 +155,14 @@ def interpret_message(
             raise ExtractionError("The model could not preserve the report evidence. Use manual entry.")
 
         hub_id = extracted.hub_id if extracted.hub_id in context.hub_ids else None
+        event_type = extracted.event_type
+        if event_type == "reopening" and extracted.reopening_certainty == "tentative":
+            event_type = None
         direction = extracted.access_direction
         if direction == "affected":
             direction = (
                 context.restricted_directions.get(hub_id)
-                if extracted.event_type == "reopening" and hub_id is not None
+                if event_type == "reopening" and hub_id is not None
                 else None
             )
         effective_minute = _local_minute(extracted.effective_time, reported_at)
@@ -158,7 +170,7 @@ def interpret_message(
         questions = list(extracted.questions)
         for value, question in (
             (hub_id, "Which known hub is affected?"),
-            (extracted.event_type, "Is access restricted or confirmed restored?"),
+            (event_type, "Is access restricted or confirmed restored?"),
             (direction, "Does this affect inbound access, outbound access, or both?"),
             (effective_minute, "What is the effective time on the planning day?"),
         ):
@@ -169,7 +181,7 @@ def interpret_message(
 
         return IncidentDraft(
             hub_id=hub_id,
-            event_type=extracted.event_type,
+            event_type=event_type,
             access_direction=direction,
             effective_minute=effective_minute,
             reported_minute=reported_at.hour * 60 + reported_at.minute,

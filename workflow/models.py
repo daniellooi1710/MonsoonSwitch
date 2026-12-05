@@ -1,6 +1,7 @@
 """Workflow inputs for the demo and the adapter to the team's shared contracts."""
 
 from typing import Annotated, Literal, Self
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -22,6 +23,8 @@ class Order(WorkflowModel):
     receiving_end_minute: Minute
     sla_minute: Minute
     late_allowed: bool
+    mandatory: bool = False
+    unassigned_cost_rm: Capacity = 0
 
     @model_validator(mode="after")
     def validate_window(self) -> Self:
@@ -39,6 +42,7 @@ class TripOption(WorkflowModel):
     departure_minute: Minute
     arrival_minute: Minute
     reservations: dict[str, Quantity]
+    cost_rm: Capacity = 0
 
     @property
     def required_resources(self) -> dict[str, int]:
@@ -71,8 +75,8 @@ class Scenario(WorkflowModel):
             raise ValueError("Order IDs and order-trip pairs must be unique.")
         if not self.hub_ids or len(set(self.hub_ids)) != len(self.hub_ids):
             raise ValueError("Scenario must supply unique hub IDs.")
-        if any(key.startswith("trip:") for key in self.capacities):
-            raise ValueError("The workflow supplies capacities for trip IDs.")
+        if any(key.startswith(("trip:", "stock_at:")) for key in self.capacities):
+            raise ValueError("Trip and time-bucket capacities are reserved for the workflow.")
         known_resources = self.capacities.keys() | {f"trip:{trip_id}" for _, trip_id in options}
         if self.prior_reservations.keys() - known_resources:
             raise ValueError("Prior reservations reference an unknown resource.")
@@ -104,6 +108,47 @@ class ConfirmedEvent(WorkflowModel):
     draft: IncidentDraft
 
 
+class CustomerConsent(WorkflowModel):
+    kind: Literal["customer_consent"] = "customer_consent"
+    order_id: str
+    receiving_start_minute: Minute
+    receiving_end_minute: Minute
+    late_allowed: bool
+
+
+class TruckDelay(WorkflowModel):
+    kind: Literal["truck_delay"] = "truck_delay"
+    resource_id: str
+    available_minute: Minute
+
+
+class Replenishment(WorkflowModel):
+    kind: Literal["replenishment"] = "replenishment"
+    resource_id: str
+    effective_minute: Minute
+    quantity: Quantity
+
+
+OperationalChange = Annotated[CustomerConsent | TruckDelay | Replenishment, Field(discriminator="kind")]
+ScenarioChange = IncidentDraft | OperationalChange
+
+
+class ConfirmedChange(WorkflowModel):
+    version: int
+    confirmed_minute: Minute
+    change: OperationalChange
+
+
+class StockLimit(WorkflowModel):
+    resource_id: str
+    minute: Minute
+    available: Capacity
+
+    @property
+    def key(self) -> str:
+        return f"stock_at:{self.resource_id}@{self.minute}"
+
+
 class Assignment(BaseModel):
     model_config = ConfigDict(frozen=True, revalidate_instances="always")
 
@@ -113,9 +158,11 @@ class Assignment(BaseModel):
 
 
 class ApprovalPlan(BaseModel):
-    model_config = ConfigDict(frozen=True, revalidate_instances="always")
+    model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
     snapshot_version: Capacity
+    plan_id: str = Field(default_factory=lambda: uuid4().hex, min_length=1, max_length=128)
+    scenario_id: str | None = None
     assignments: tuple[Assignment, ...]
 
 
@@ -128,18 +175,76 @@ class AssignmentReview(WorkflowModel):
     order_id: str
     trip_id: str
     invalidated_version: int
-    reason_code: Literal["ACCESS_RESTRICTED"] = "ACCESS_RESTRICTED"
+    reason_code: Literal["ACCESS_RESTRICTED", "TRUCK_DELAY", "RECEIVING_WINDOW"]
 
 
 class PlanningSnapshot(WorkflowModel):
     version: int
+    scenario_id: str
+    hypothetical: bool = False
     current_minute: Minute
     access_state: dict[str, HubAccess]
     confirmed_events: tuple[ConfirmedEvent, ...]
+    confirmed_changes: tuple[ConfirmedChange, ...] = ()
+    replan_reason: str | None = None
     affected_order_ids: tuple[str, ...]
     orders: tuple[Order, ...]
     open_orders: tuple[Order, ...]
     trips: tuple[TripOption, ...]
+    candidate_trips: tuple[TripOption, ...]
     residual_resources: dict[str, Capacity]
+    stock_limits: tuple[StockLimit, ...] = ()
     fixed_approvals: tuple[ApprovedAssignment, ...]
     review_required: tuple[AssignmentReview, ...]
+
+    def available_resources(self) -> dict[str, int]:
+        return {**self.residual_resources, **{limit.key: limit.available for limit in self.stock_limits}}
+
+    def required_resources(self, trip: TripOption) -> dict[str, int]:
+        return {
+            **trip.required_resources,
+            **{
+                limit.key: trip.reservations[limit.resource_id]
+                for limit in self.stock_limits
+                if limit.minute >= trip.start_minute and limit.resource_id in trip.reservations
+            },
+        }
+
+
+Policy = Literal["mandatory_first", "minimize_loss"]
+
+
+class PlanTotals(WorkflowModel):
+    total_cost_rm: Capacity
+    new_assignment_cost_rm: Capacity
+    on_time: Capacity
+    late: Capacity
+    unassigned: Capacity
+    mandatory_misses: Capacity
+
+
+class PlanResult(ApprovalPlan):
+    scenario_id: str
+    strategy: Literal["greedy", "cp_sat"]
+    status: Literal["FEASIBLE", "OPTIMAL"]
+    skipped_order_ids: tuple[str, ...]
+    totals: PlanTotals
+
+
+class CheckResult(WorkflowModel):
+    valid: bool
+    errors: tuple[str, ...] = ()
+
+
+class ApprovalRecord(WorkflowModel):
+    plan: PlanResult | ApprovalPlan
+    approved_version: int
+    changed_order_ids: tuple[str, ...]
+
+
+class Notice(WorkflowModel):
+    order_id: str
+    trip_id: str
+    audience: Literal["customer", "driver"]
+    english: str
+    malay: str

@@ -1,6 +1,6 @@
 # Incident intake and workflow handoff
 
-The examples use simulated orders, resources and delivery outcomes. The workflow accepts assignments from the planner and validates their availability and reservations. Supply the shared fixture's costs and service totals through the planner when the shared contracts are ready.
+The examples use simulated orders, resources and delivery outcomes. The temporary three-depot fixture uses whole RM for cost and integer minutes after midnight in `Asia/Kuala_Lumpur`. Pydantic models expose `model_dump(mode="json")` for the UI.
 
 ## Start with manual entry
 
@@ -50,22 +50,50 @@ except ExtractionError as error:
 
 Render the draft's nullable fields and `questions` as editable form inputs and prompts. `evidence` preserves the original Malay wording. Catch `WorkflowError` and Pydantic `ValidationError` on confirmation or approval to keep the form available for correction.
 
-## Connect the planner
+## Connect planning and approval
 
-- `current_snapshot()` provides `version`, `current_minute`, directional access, `affected_order_ids`, `open_orders`, `trips`, `residual_resources`, `fixed_approvals`, and `review_required`. Use `orders` to report the original SLAs for the full cohort. Join fixture costs by `(order_id, trip_id)`.
-- Give `open_orders`, eligible `trips`, and `residual_resources` to the planner. `TripOption.required_resources` includes the shared trip capacity token. Populate the fixture's reservation keys with stock quantities and with truck, driver and loading-slot capacities. Use the same resource key for competing uses of a physical resource or service slot. `Scenario.prior_reservations` holds existing commitments already deducted from the snapshot.
-- Call `approve_plan(plan, snapshot.version)` with `ApprovalPlan(snapshot_version=..., assignments=...)`, or map the shared `PlanResult` to those fields. Each assignment carries `order_id`, `trip_id`, and `arrival_minute`. A plan can repeat an unchanged fixed assignment safely. Unscheduled orders stay open.
-- Replan from the snapshot returned by confirmation. If an approved trip loses access, its reservation is released and `review_required` remains visible until the dispatcher approves a replacement. On `StaleSnapshotError`, reload the snapshot and solve again.
-- The module functions use a process-local simulated SQLite database. For a persistent or per-session scenario, instantiate `IncidentWorkflow(scenario, db_path=...)` and call the same methods on that instance. `reset_scenario()` starts a fresh run at a new version, invalidating earlier plans.
+- Keep one `IncidentWorkflow(scenario, db_path=...)` per persistent or per-session scenario. The exported module functions use process-local SQLite. `current_snapshot()` returns the version, scenario ID, clock, directional access, confirmed events, affected/open orders, eligible trips, residual resources, fixed approvals, and assignments awaiting review. `reset_scenario()` starts a fresh run at the next version.
+- Give the planner `open_orders`, eligible `trips`, `snapshot.available_resources()` and `snapshot.required_resources(trip)`. These include shared trip capacity and cumulative stock limits at loading time after a confirmed replenishment. Configure the same resource key for competing uses of stock, trucks, drivers and loading slots. `Scenario.prior_reservations` records preexisting commitments already deducted from capacity. Use `orders` to report original SLAs for the full cohort.
+- Show `PlanningTools(store).compare_plans(snapshot.version, "mandatory_first")` for an API-free comparison. Keep the complete checked `PlanResult` in the UI session. On the dispatcher's **Approve** action pass it to `store.approve_plan(plan, snapshot.version)` with the original plan ID, scenario ID and version. The independent checker runs again within the same transaction as saving the approval and reservations. Existing integrations accepting assignment-only data can construct `ApprovalPlan` with the original `plan_id`, `scenario_id`, `snapshot_version`, and assignments carrying `order_id`, `trip_id`, and `arrival_minute`. Unchanged fixed assignments reserve resources once. Unassigned orders stay open.
+- `confirm_event`, `confirm_change` and `request_replan` return the next snapshot with `replan_reason`. Call `confirm_change(CustomerConsent(...))`, `confirm_change(TruckDelay(...))`, or `confirm_change(Replenishment(...))` after review, passing `expected_version` and the planning clock when appropriate. A delay makes affected predefined trips unavailable until the stated truck availability. Consent updates the receiving window and late-delivery permission while retaining the original SLA. Use `request_replan(expected_version=...)` for an actual manual replan and `simulate_scenario(snapshot, change)` for an isolated hypothetical.
+- Feed the returned snapshot to the planner. If an approval becomes infeasible, the workflow releases its reservation and retains the review flag until a replacement is approved. On `StaleSnapshotError`, discard displayed plan candidates and reload. Use `diff_plans(previous, new)` for changes by order and the full-cohort cost delta when the cohorts match. Use `store.draft_updates(approved_plan_id)` for English/Malay customer and driver drafts for currently valid, changed approved assignments.
+
+## Connect the investigation agent
+
+```python
+from agent.orchestration import run_agent, tool_schemas
+from workflow.planning_tools import PlanningTools
+
+# Supply only changes the dispatcher authorized for this investigation.
+tools = PlanningTools(store, draft=draft, scenarios={"reopen_at_1215": hypothetical_reopening})
+run = run_agent("Compare current plans and test reopen_at_1215 if useful.", tools, report=report)
+```
+
+Create a new `PlanningTools` instance whenever the snapshot changes. `tool_schemas()` returns the strict Responses function definitions. Optional values are represented by required keys with `null` values.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `get_snapshot` | `version` or `null` | Pinned snapshot summary, open orders, review flags, and recorded tentative estimates |
+| `inspect_impact` | `event_draft="current_draft"` | Clarification questions or a preview of affected trips and approvals |
+| `compare_plans` | `version`, `policy` | Checked greedy and CP-SAT plans and the recommended plan ID |
+| `list_blockers` | `order_id`, `plan_id` or `null` | Candidate availability, reasons and fixture costs |
+| `simulate_scenario` | `version`, `proposed_change` | Isolated snapshot identity, trip impact, checked plans and assignment diff |
+| `validate_plan` | `plan_id` | Checker result for a plan produced in the current run |
+| `explain_plan` | `plan_id` | Verified assignments, cost and service totals, and unassigned-order blockers |
+| `draft_updates` | `approved_plan_id` | Drafts from a saved, still-valid approval. Add the ID to `run_agent(..., approved_plan_ids=(plan_id,))`. |
+
+Display `run.trace` for the tool names, outcomes and elapsed milliseconds. `run.results` contains the verified Python payloads. A result from `simulate_scenario` includes `hypothetical=True` and a distinct scenario ID, so the app can present it without an approval action. The API loop allows eight tool attempts, nine model turns and a 45-second deadline, with one retry on transient errors. The agent cannot access confirmation or approval functions. The UI can continue using the manual workflow and `PlanningTools` directly when `run.status` is `unavailable`, `incomplete`, or `limit`.
+
+`PlanningTools(store, greedy=..., optimize=...)` and `IncidentWorkflow(..., checker=...)` are the integration points for Person 4. Adapt the shared snapshot and plan contracts there, preserving stable IDs and the version. Both the comparison and the approval transaction use the configured checker. The shared `contracts.py`, main two-depot fixture, planner, checker and Streamlit entry point were unavailable on this branch. The temporary planners exercise the provided micro-fixture with predefined direct trips and resource keys.
 
 ## Verify
 
 Run from the repository root.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest workflow/test_handoff.py -q
+.\.venv\Scripts\python.exe -m pytest -q -s
+.\.venv\Scripts\python.exe -m workflow.agent_demo
+.\.venv\Scripts\python.exe -m workflow.agent_demo --live
 ```
 
-The sequence starts with eight eligible order-trip options. Confirming 09:00 inbound closure leaves four options for U, F, and L. Hub A's 12:30 loading opportunity stays blocked with the tentative noon estimate. After approving U via D and F via B, confirming access at 12:15 makes A's late trip eligible for L and retains both approvals and their reservations. The checks also exercise stale approval, concurrent writes, persistence, invalidated approvals, and API failures using a mocked OpenAI transport.
-
-`IncidentDraft`, `Scenario`, `PlanningSnapshot`, and `ApprovalPlan` in these modules are integration types for the temporary fixture. Map them to Person 4's types in `contracts.py` when it lands. The shared `contracts.py`, fixture, planner, and Streamlit entry point are supplied by the other roles.
+The verified sequence has eight eligible options before closure and four after the 09:00 inbound restriction. The tentative noon estimate adds no capacity. Closure yields a simulated RM75 greedy plan and RM53 CP-SAT plan. After approval, the 12:15 what-if surfaces Hub A's late trip for L while SQLite remains at the same version. Confirming restored access retains U via D and F via B and replans L for RM6, bringing the cohort cost to RM44. The tests exercise stale and replayed approval, concurrent writes, persistence, review flags, prompt injection, API errors, the tool cap, and the SDK request/response loop through a mocked OpenAI transport. The `--live` command uses the configured environment to run Structured Outputs and print the model-selected tool trace.

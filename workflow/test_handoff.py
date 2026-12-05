@@ -1,6 +1,7 @@
 """Reproducible handoff checks with synthetic dispatch data and a mocked API."""
 
 import json
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -233,3 +234,41 @@ def test_extraction_failures_surface_for_manual_entry():
     with pytest.raises(ExtractionError, match="preserve the report evidence"):
         _parsed(REPORT, _context(), _closure_extraction(evidence="Traffic is blocked."))
     assert manual_draft(REPORT, _context()).evidence == REPORT
+
+
+def test_explicit_english_reopening_and_forecast_are_distinct(workflow):
+    closed = workflow.confirm_event(sample_closure_draft())
+    report = "Inbound access to Hub A has been restored."
+    reopening = _closure_extraction(event_type="reopening", reopening_estimate=None, reopening_certainty=None, evidence=report)
+    draft = _parsed(report, _context(4, 15), reopening)
+    assert draft.event_type == "reopening" and draft.effective_minute == 735 and draft.questions == []
+
+    forecast = "Inbound access to Hub A may reopen at noon."
+    estimate = _parsed(forecast, _context(), _closure_extraction(event_type="reopening", evidence=forecast))
+    assert estimate.event_type is None and estimate.reopening_estimate_minute == 720 and estimate.questions
+    with pytest.raises(WorkflowError, match="Confirm the event type"):
+        workflow.confirm_event(estimate)
+    assert workflow.current_snapshot() == closed
+
+
+def test_existing_sqlite_fixture_loads_with_new_optional_cost_data(tmp_path):
+    path = tmp_path / "existing.sqlite3"
+    store = IncidentWorkflow(demo_scenario(), path)
+    saved = store.confirm_event(sample_closure_draft())
+    store.close()
+    connection = sqlite3.connect(path)
+    try:
+        payload = json.loads(connection.execute("SELECT payload FROM scenario").fetchone()[0])
+        for order in payload["orders"]:
+            del order["mandatory"], order["unassigned_cost_rm"]
+        for trip in payload["trip_options"]:
+            del trip["cost_rm"]
+        connection.execute("UPDATE scenario SET payload = ?", (json.dumps(payload),))
+        connection.commit()
+    finally:
+        connection.close()
+    reopened = IncidentWorkflow(demo_scenario(), path)
+    try:
+        assert reopened.current_snapshot() == saved
+    finally:
+        reopened.close()
