@@ -14,12 +14,16 @@ def operations_style():
 
 
 def masthead(snapshot, view):
+    shift_header(len(snapshot.orders), snapshot.current_minute, snapshot.version, view)
+
+
+def shift_header(order_count, minute, version, view):
     st.html(f"""
         <header class="ms-mast">
           <div><p>Monsoon Switch &nbsp;/&nbsp; Selangor operations</p><h1>Flood dispatch</h1>
-          <span>Simulated dispatch day · {len(snapshot.orders)} released orders</span></div>
-          <div class="ms-clock"><b>{clock(snapshot.current_minute)} <small>MYT</small></b>
-          <span>{escape(view)} · Version {snapshot.version}</span></div>
+          <span>Simulated dispatch day · {order_count} released orders</span></div>
+          <div class="ms-clock"><b>{clock(minute)} <small>MYT</small></b>
+          <span>{escape(view)} · Version {version}</span></div>
         </header>""")
 
 
@@ -30,7 +34,7 @@ def scorecard(review):
     with st.container(key="operations_scorecard"):
         service, loss, earned, margin = st.columns(4)
         service.metric("Orders delivered", f"{delivered} / {released}", border=True)
-        plan = review.plans.optimized
+        plan = review.recommendation
         loss.metric("Projected plan loss", money(plan.totals.total_cost_rm) if plan else "Unavailable", border=True)
         earned.metric("Earned so far", money(snap.realised_rm["earned_revenue"]), border=True)
         margin.metric("Contribution so far", money(snap.realised_rm["order_contribution"]), border=True)
@@ -82,7 +86,8 @@ def fleet_schedule(review):
 
     for booking, trip in snap.commitments.items():
         add_trip(booking, trip, "External booking")
-    proposed = {a.order_id: a.trip_id for a in review.plans.optimized.assignments} if review.plans.optimized else {}
+    chosen = review.recommendation
+    proposed = {a.order_id: a.trip_id for a in chosen.assignments} if chosen else {}
     for order, state in snap.order_states.items():
         if state["trip"]:
             add_trip(order, state["trip"], "Committed")

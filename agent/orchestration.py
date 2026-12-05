@@ -82,6 +82,7 @@ class ToolTrace(BaseModel):
     tool: str
     status: Literal["ok", "rejected", "failed"]
     duration_ms: int
+    arguments: dict | None = None
 
 
 class ToolResult(BaseModel):
@@ -186,6 +187,7 @@ def _run(api: OpenAI, task: str, planning: PlanningTools, report: str | None, ap
                     return finish("limit", "The agent reached its tool or time limit. Manual planning is available.")
                 step, started = len(trace) + 1, monotonic()
                 status = "ok"
+                arguments = None
                 name = call.name if call.name in _TOOLS else "unknown"
                 try:
                     if name == "unknown" or call.call_id in seen_calls:
@@ -209,7 +211,8 @@ def _run(api: OpenAI, task: str, planning: PlanningTools, report: str | None, ap
                     status = "failed"
                     output = json.dumps({"status": status, "error": "The tool failed. Manual planning is available."})
                 elapsed_ms = round((monotonic() - started) * 1000)
-                trace.append(ToolTrace(step=step, tool=name, status=status, duration_ms=elapsed_ms))
+                trace.append(ToolTrace(step=step, tool=name, status=status, duration_ms=elapsed_ms,
+                                       arguments=arguments if status == "ok" else None))
                 LOGGER.info("Dispatch tool %s step %d: %s (%d ms)", name, step, status, elapsed_ms)
                 messages.append({"type": "function_call_output", "call_id": call.call_id, "output": output})
     except OpenAIError:

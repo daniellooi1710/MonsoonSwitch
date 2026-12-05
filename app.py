@@ -236,7 +236,7 @@ def manual_workspace():
         st.caption(f"{review.label}. Both forecasts come from the plans compared at version {comparison.snapshot.version}.")
     else:
         st.subheader("Recovery plans")
-    forecasts(comparison.plans, run.source_for(comparison.snapshot) if not day else None)
+    forecasts(comparison.plans, run.source_for(comparison.snapshot) if not day else None, run.history[0].recommendation)
     if not day and comparison is review and snap.fixed_approvals:
         st.caption(f"Both planners carry forward {len(snap.fixed_approvals)} approved assignments.")
     if not day and live and not stale and review is run.history[0]:
@@ -261,7 +261,8 @@ def manual_workspace():
         strategy = st.radio("Inspect plan", ("CP-SAT", "Greedy"), horizontal=True)
         selected = plan if strategy == "CP-SAT" else comparison.plans.greedy
         if section == "Dispatch board":
-            board(run, review if strategy == "CP-SAT" else comparison, selected)
+            approved_view = comparison is not review and selected == comparison.recommendation
+            board(run, review if approved_view else comparison, selected)
         elif section == "Finance":
             finance_panel(run, comparison, selected)
         else:

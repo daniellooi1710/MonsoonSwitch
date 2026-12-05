@@ -21,6 +21,33 @@ def click(ui, label):
     assert not ui.exception and not ui.error
 
 
+def test_manual_board_and_approval_follow_the_same_checked_recommendation(monkeypatch):
+    from workflow.shared import _data_plan, _workflow_plan
+
+    ui = app()
+    run = ui.session_state.runs["dispatch_day"]
+    assert run.history[-1].plans.recommended_plan_id == run.history[-1].plans.optimized.plan_id
+
+    def feasible_incumbent(snapshot, policy):
+        # A feasible CP-SAT incumbent can leave this optional grocer unassigned.
+        source = snapshot.planning_source
+        greedy = run.store.greedy_plan(snapshot, policy)
+        trips = {a.order_id: a.trip_id for a in greedy.assignments
+                 if a.order_id != "G1" or a.order_id in source["fixed_assignments"]}
+        return _workflow_plan(source, snapshot, _data_plan(source, trips), "cp_sat")
+
+    monkeypatch.setattr(run.store, "optimize_plan", feasible_incumbent)
+    run.record("Checked incumbent")
+    ui.run()
+    review = run.history[-1]
+    assert review.plans.recommended_plan_id == review.recommendation.plan_id == review.plans.greedy.plan_id
+    assert widget(ui.metric, "Projected plan loss").value == f"RM{review.plans.greedy.totals.total_cost_rm}"
+    assert any("BT1" in row for row in ui.table[0].value["Checked plan"])
+    section(ui, "Dispatch board")
+    click(ui, "Approve Greedy plan")
+    assert any(a.order_id == "G1" for a in run.store.current_snapshot().fixed_approvals)
+
+
 def section(ui, label):
     ui.radio(key="workspace").set_value(label).run()
 

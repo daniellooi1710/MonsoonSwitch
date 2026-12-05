@@ -52,7 +52,7 @@ def order_ledger(order: dict, trip: dict | None) -> dict[str, str | int]:
 def realised_amounts(order, trip, status, *, incurred_trip_rm=0):
     """Return cumulative actuals for one order at its recorded lifecycle stage."""
     finance = order["finance"]
-    revenue = cogs = fee = charges = foregone = 0
+    revenue = cogs = fee = charges = foregone = admin = 0
     if status in ("dispatched", "in_transit", "servicing", "delivered"):
         charges = sum(integer_rm(cost) for cost in trip["incremental_costs"].values())
         if status == "delivered":
@@ -62,13 +62,15 @@ def realised_amounts(order, trip, status, *, incurred_trip_rm=0):
     elif status == "cancelled":
         foregone = integer_rm(finance["gross_revenue"]) - integer_rm(finance["avoidable_cogs"])
         fee = integer_rm(finance["missed_penalty"])
+        admin = integer_rm(finance.get("outcome_admin", 0))
         charges = integer_rm(incurred_trip_rm)
     elif status not in ("pending", "released", "approved", "loading", "deferred"):
         raise ValueError(f"Unknown execution status: {status}")
     return {
         "earned_revenue": revenue, "avoidable_cost": cogs, "gross_margin": revenue - cogs,
         "trip_charges": charges, "actual_penalty": fee, "foregone_margin": foregone,
-        "order_contribution": revenue - cogs - charges - fee,
+        **({"actual_admin": admin} if admin else {}),
+        "order_contribution": revenue - cogs - charges - fee - admin,
     }
 
 
@@ -76,7 +78,7 @@ def execution_ledger(snapshot: dict) -> dict:
     """Value confirmed order states once per released order, as of this snapshot.
 
     Actual trip charges accrue at dispatch. Revenue, goods cost and late fees
-    accrue on service completion. Cancellation recognises the missed fee.
+    accrue on service completion. Cancellation recognises the missed fee and outcome admin.
     """
     rows, totals, counts = {}, {}, {}
     for key, order in snapshot["orders"].items():
@@ -111,9 +113,8 @@ def execution_ledger(snapshot: dict) -> dict:
             "external_commitments": {k: r["cost"] for k, r in snapshot["reservations"].items()}}
 
 
-def forecast_amounts(order: dict, trip: dict | None) -> dict[str, int]:
-    """Price one proposed outcome in whole RM, including missed fees and outcome admin."""
-    ledger = order_ledger(order, trip)
+def forecast_from_ledger(ledger):
+    """Project the same integer-RM metrics for one priced order or a summed plan ledger."""
     operating = ledger["transport"] + ledger["manpower"] + ledger["loading"]
     return {
         "revenue_rm": ledger["fulfilled_revenue"],
@@ -122,15 +123,17 @@ def forecast_amounts(order: dict, trip: dict | None) -> dict[str, int]:
     }
 
 
+def forecast_amounts(order: dict, trip: dict | None) -> dict[str, int]:
+    return forecast_from_ledger(order_ledger(order, trip))
+
+
 def story_order_finance(order, trip, actual):
     """Split the projected close between recognised amounts and remaining forecast."""
     terminal = actual["status"] in ("on_time", "late", "cancelled")
-    # A cancelled sale incurs its outcome admin cost once. Deferred costs stay forecast.
-    admin = integer_rm(order["finance"]["outcome_admin"]) if actual["status"] == "cancelled" else 0
     earned = {
         "revenue_rm": actual["earned_revenue"],
-        "contribution_rm": actual["order_contribution"] - admin,
-        "loss_rm": actual["trip_charges"] + actual["actual_penalty"] + admin + actual["foregone_margin"],
+        "contribution_rm": actual["order_contribution"],
+        "loss_rm": actual["trip_charges"] + actual["actual_penalty"] + actual.get("actual_admin", 0) + actual["foregone_margin"],
     }
     projected = earned.copy() if terminal else forecast_amounts(order, trip)
     deferred = not terminal and trip is None and order["finance"]["unscheduled_outcome"] == "deferred"

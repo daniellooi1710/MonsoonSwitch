@@ -2,7 +2,7 @@
 
 from checker import check_plan, greedy_plan
 from data import protect_mandatory, snapshot_version
-from data.finance import execution_ledger
+from data.finance import execution_ledger, forecast_from_ledger
 
 from .arrangements import explain_arrangements
 from .contracts import PlanningPolicy
@@ -12,10 +12,11 @@ from .scenario import check_bookings, checked_cp_plan
 def _forecast(ledger, loss):
     """Project today's order contribution after trip charges, fees and admin."""
     revenue = contribution = None
-    if ledger is not None:
-        revenue = ledger.get("fulfilled_revenue", 0)
-        charges = sum(ledger.get(k, 0) for k in ("transport", "manpower", "loading", "penalty", "admin"))
-        contribution = ledger.get("fulfilled_margin", 0) - charges
+    if ledger and "fulfilled_revenue" in ledger:
+        amounts = forecast_from_ledger(ledger)
+        revenue, contribution = amounts["revenue_rm"], amounts["contribution_rm"]
+    elif ledger is not None:  # Empty priced cohort
+        revenue = contribution = 0
     return {"revenue": revenue, "order_contribution": contribution, "modelled_loss": loss}
 
 
