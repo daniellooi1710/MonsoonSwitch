@@ -14,7 +14,7 @@ from .shared import FixtureDispatch
 from .store import StaleSnapshotError, WorkflowError
 from .story_agent import investigate
 from .story_execution import (
-    advance_day, apply_approvals, chapter_finance, plan_view, projected_amounts, start_day,
+    advance_day, apply_approvals, chapter_finance, decision_rows, execution_source, plan_view, projected_amounts, start_day,
 )
 from .story_feed import FLOOD_FEED, ordered_feed
 
@@ -33,9 +33,8 @@ class _StoryStore(FixtureDispatch):
 def _checked_comparison(store):
     tools = PlanningTools(store)
     pair = tools.compare_plans(tools.snapshot.version, tools.policy)
-    for plan in (pair.greedy, pair.optimized):
-        if plan and plan.plan_id == pair.recommended_plan_id:
-            return pair, plan
+    if pair.recommendation is not None:
+        return pair, pair.recommendation
     raise WorkflowError(f"No checked recommendation for this chapter: {pair.errors}")
 
 
@@ -183,9 +182,18 @@ class StoryRun:
         snap = self._store.current_snapshot()
         baseline = self._chapters[0]["finance"] if self._chapters else None
         ledger, finance = chapter_finance(self._day, snap, feed, self._selected, baseline)
-        strategies = {p.strategy: plan_view(p, self._opening) for p in
-                      (self._comparison.greedy, self._comparison.optimized)}
         fixed = {a.order_id: a.trip_id for a in snap.fixed_approvals}
+        if chapter in ("opening", "closure_confirmed", "reopening_verified"):
+            decision_source = execution_source(self._day, snap, feed)
+            strategies = {}
+            for plan in (self._comparison.greedy, self._comparison.optimized):
+                view = plan_view(plan, self._opening)
+                view["orders"] = decision_rows(decision_source, view, self._opening)
+                strategies[plan.strategy] = view
+            previously_approved = fixed.copy()
+        else:
+            strategies = self._chapters[-1]["comparison"]
+            previously_approved = self._chapters[-1]["previously_approved"]
         affected = set(snap.affected_order_ids)
         if chapter == "driver_report":
             affected = {key for c in investigation["calls"] if c["tool"] == "simulate_scenario" and c["status"] == "ok"
@@ -201,6 +209,8 @@ class StoryRun:
             "opening": self._opening, "comparison": strategies, "recommended_plan_id": self._selected.plan_id,
             "fixed_assignments": fixed, "approved_plan_ids": [b["approved_plan_id"] for b in drafts],
             "orders": source["orders"], "trips": source["trips"], "inventory": balances(self._day),
+            "reservations": source["reservations"], "fleet": source["fleet"], "availability": source["availability"],
+            "previously_approved": previously_approved, "chapter_count": len(self._steps) + 1,
             "draft_batches": drafts, "actuals": ledger, "finance": finance,
             "history": list(self._day["history"]), "events_this_step": self._day["history"][start:],
         }

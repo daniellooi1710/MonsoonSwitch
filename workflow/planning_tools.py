@@ -1,6 +1,7 @@
 """Read-only planning operations for the dispatcher and Responses tools."""
 
 from collections.abc import Callable, Mapping
+from typing import Literal
 
 from pydantic import ValidationError
 
@@ -16,6 +17,12 @@ class PlanComparison(WorkflowModel):
     optimized: PlanResult | None
     recommended_plan_id: str | None
     errors: dict[str, str]
+
+    @property
+    def recommendation(self):
+        if self.errors or self.greedy is None or self.optimized is None:
+            return None
+        return next((p for p in (self.greedy, self.optimized) if p.plan_id == self.recommended_plan_id), None)
 
 
 class OrderChange(WorkflowModel):
@@ -63,6 +70,7 @@ class PlanningTools:
         draft: IncidentDraft | None = None,
         scenarios: Mapping[str, ScenarioChange] | None = None,
         policy: Policy = "mandatory_first",
+        prefer_on_tie: Literal["greedy", "cp_sat"] = "greedy",
         greedy: Callable[[PlanningSnapshot, Policy], PlanResult] | None = None,
         optimize: Callable[[PlanningSnapshot, Policy], PlanResult] | None = None,
         snapshot: PlanningSnapshot | None = None,
@@ -70,6 +78,7 @@ class PlanningTools:
         self.workflow = workflow
         self.snapshot = snapshot if snapshot is not None else workflow.current_snapshot()
         self.policy = policy
+        self.prefer_on_tie = prefer_on_tie
         self.draft = draft.model_copy(deep=True) if draft is not None else None
         self.scenarios = {key: change.model_copy(deep=True) for key, change in (scenarios or {}).items()}
         self._planners = {"greedy": greedy or workflow.greedy_plan, "optimized": optimize or workflow.optimize_plan}
@@ -149,6 +158,7 @@ class PlanningTools:
             recommended = min(candidates.values(), key=lambda plan: (
                 plan.totals.mandatory_misses if policy == "mandatory_first" else 0,
                 plan.totals.total_cost_rm,
+                plan.strategy != self.prefer_on_tie,
             ), default=None)
             self._comparisons[snapshot.scenario_id] = PlanComparison(
                 greedy=candidates.get("greedy"), optimized=candidates.get("optimized"), errors=errors,

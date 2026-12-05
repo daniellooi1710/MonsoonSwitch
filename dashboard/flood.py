@@ -53,13 +53,13 @@ def preview_deliveries(run):
     rows = []
     for key, order in preview.snapshot.planning_source["orders"].items():
         rows.append({"Delivery": f"{order['customer'].title()} · {key}",
-                     "Current plan": service(before.plans.optimized, before.snapshot.planning_source, key),
-                     "If confirmed": service(preview.plans.optimized, preview.snapshot.planning_source, key),
-                     "Constraint": constraint(preview.plans.optimized, key)})
+                     "Current plan": service(before.recommendation, before.snapshot.planning_source, key),
+                     "If confirmed": service(preview.plans.recommendation, preview.snapshot.planning_source, key),
+                     "Constraint": constraint(preview.plans.recommendation, key)})
     st.table(rows)
     original, revised = st.columns(2)
-    for column, label, plan in ((original, "Current projected loss", before.plans.optimized),
-                                (revised, "Projected loss if confirmed", preview.plans.optimized)):
+    for column, label, plan in ((original, "Current projected loss", before.recommendation),
+                                (revised, "Projected loss if confirmed", preview.plans.recommendation)):
         column.metric(label, money(plan.totals.total_cost_rm) if plan else "Unavailable")
     for error in preview.plans.errors.values():
         st.error(error)
@@ -74,11 +74,11 @@ def delivery_status(review):
         terms = state["terms"]
         actual = state["realised_rm"]
         rows.append({"Delivery": f"{terms['customer'].title()} · {key}", "Promised by": clock(terms["sla"]),
-                     "Checked plan": service(review.plans.optimized, snap.planning_source, key),
+                     "Checked plan": service(review.recommendation, snap.planning_source, key),
                      "Current status": state["status"].capitalize(), "Earned": money(actual.get("earned_revenue", 0))})
     st.table(rows)
-    lost = [f"{key}: {reason}" for key in (review.plans.optimized.skipped_order_ids if review.plans.optimized else ())
-            if snap.order_states[key]["status"] != "cancelled" and (reason := constraint(review.plans.optimized, key))]
+    lost = [f"{key}: {reason}" for key in (review.recommendation.skipped_order_ids if review.recommendation else ())
+            if snap.order_states[key]["status"] != "cancelled" and (reason := constraint(review.recommendation, key))]
     if lost:
         st.caption(" · ".join(lost))
 

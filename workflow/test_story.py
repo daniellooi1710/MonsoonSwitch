@@ -103,9 +103,11 @@ def test_final_actuals_reconcile_to_execution(chapters):
                       if e["kind"] == "dispatched")
         totals = view["actuals"]["totals"]
         assert (earned, charges) == (totals["earned_revenue"], totals["trip_charges"])
+        assert totals["order_contribution"] == view["finance"]["earned_so_far"]["contribution_rm"]
         for key in ("earned_revenue", "order_contribution", "actual_penalty", "foregone_margin"):
             assert totals[key] == sum(row[key] for row in view["actuals"]["orders"].values())
         assert totals["committed_cost"] == 29
+    assert final["actuals"]["totals"]["actual_admin"] == 20
     assert final["finance"]["earned_so_far"] == {"revenue_rm": 15765, "contribution_rm": 7672, "loss_rm": 2512}
     assert final["finance"]["projected_close"] == {"revenue_rm": 15765, "contribution_rm": 7519, "loss_rm": 3526}
     assert final["finance"]["remaining_forecast"] == {"revenue_rm": 0, "contribution_rm": -153, "loss_rm": 1014}

@@ -6,25 +6,33 @@ From the project root, launch the dashboard in PowerShell.
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Open the local Streamlit URL. **Story demo** starts at 08:00 MYT and advances through seven chapters in roughly three minutes. Keep the tab open. **Pause Story** holds the current chapter. **Replay Story** uses the completed run's saved chapters. **Restart Story** creates a fresh private simulation. Choosing **Manual workspace** pauses Story and restores the dispatcher's own checkpoint and draft.
+Open the local URL printed by Streamlit and leave the tab open. **Story demo** automatically plays 11 chapters from 08:00 to 15:40 MYT in about three minutes. Use **Pause Story** to look closer, **Resume Story** to continue, **Replay Story** to revisit the saved decisions, and **Restart Story** for a new run. Switching to **Manual workspace** pauses Story and restores Manual's own checkpoint and draft.
 
 ## Three-minute presentation
 
-| Chapter | What the audience sees | Pitch cue |
-| --- | --- | --- |
-| 08:00 opening | All 36 orders scheduled. RM24,433 projected revenue, RM12,222 projected contribution and RM1,398 modelled loss. | “We start with two depots and 36 customer promises. Revenue is still a forecast until the deliveries finish.” |
-| 08:20 driver report | The Malay message identifies floodwater at A-east and asks about A-west. Two isolated what-ifs leave the live gates open. A-east alone still allows 24 orders and RM16,025 projected revenue under CP-SAT. | “One flooded entrance and an inaccessible depot require different dispatch decisions. The driver has only seen the east gate.” |
-| 08:20 depot confirmation | Both gates close. Both checked plans serve 16. Greedy assigns B0 at 14:15 to O30, arriving 14:57. CP-SAT keeps O31, arriving 14:34. | “The policy protects mandatory service first. CP-SAT cuts modelled loss by RM17 and projects RM66 more revenue, while order contribution falls RM2.” |
-| 09:20 estimate | The depot estimates reopening at 10:30. Trucks already approved at B continue working. | “An estimate can inform a customer update. Only verified access releases capacity.” |
-| 10:35 verified reopening | The dispatcher checks the new forecast and reserves eligible work around previously approved trips. | “Follow the same order ID from its promise to its truck, bay and return.” |
-| 13:20 afternoon | The clock and fleet schedule show returned, active and future trips. Earned revenue grows as service finishes. | “An approval reserves resources. A completed service earns the revenue.” |
-| 15:39 close | 28 on time, six deferred, two cancelled. RM18,857 earned, RM9,329 realised order contribution and RM0 remaining revenue forecast. The RM29 external booking stays separate. | “Every ringgit of earned revenue has an order row. Driver and customer updates are available as drafts.” |
+| Simulated time | What to look for |
+| --- | --- |
+| 08:00 | Both strategies schedule all 36 orders. Projected revenue is RM24,433, contribution RM12,222 and modelled loss RM1,398. Earned revenue is RM0. |
+| 08:20 | The Malay driver report asks about A-west. Open **Read-only tool activity** to see the investigation, its source and two isolated scenarios. Closing A-east alone leaves 24 CP-SAT trips and RM16,025 projected revenue. |
+| 08:22 | The supervisor confirms both gates closed effective 08:20. Both plans serve 16. Greedy gives B0’s 14:15 slot to O30 (14:57 arrival). CP-SAT gives it to O31 (14:34 arrival). The choice reduces modelled loss by RM17, raises projected revenue by RM66 and reduces projected contribution by RM2. The next chapter approves those 16 trips. |
+| 09:00–12:00 | A noon reopening estimate arrives at 09:00. Confirmed stock arrives at 11:00. At noon both gates are still closed. |
+| 12:15 | Verified access triggers a new comparison. The 16 approved trips keep their reservations. The recovery approval adds seven trips. |
+| 14:15 | Follow O31 on truck B0. Selecting an order in the table highlights its truck and opens its promise, arrangements, financial outcome and execution history. |
+| 15:40 | The actual ledger shows 23 on time, nine deferred and four cancelled. Earned revenue is RM15,765, realised contribution RM7,672 and remaining revenue RM0. The nine deferrals retain RM1,014 of modelled loss exposure. The RM29 external booking is separate. Open **Customer and driver drafts** to inspect the unsent notices. |
 
-**Integration handoff.** The dashboard adapter in `dashboard/story_run.py` uses the main workflow store, read-only planning tools, dispatch-day execution transitions and the shared execution ledger. Its synthetic feed and chapter schedule provide the presentation inputs pending the teammates' shared Story feed and runner. Each chapter retains its snapshot/version, strategy pair, approved assignments, execution history, actuals and available drafts. Replay reads the saved results. Projected contribution deducts modelled trip charges, penalties and administration from fulfilled margin. Realised contribution uses posted charges, earned margin and actual penalties under the execution ledger.
+Story uses the workflow's versioned runner and verification's shared feed and finance report. A configured `OPENAI_API_KEY` in the launching process enables live extraction and investigation. Offline playback runs the same planning and checking tools and labels the interpretation as deterministic. A mixed investigation identifies the source of each call. Dispatch policy approves checked plans.
 
-For live extraction and investigation, configure `OPENAI_API_KEY` in the launching process. Without an available API the same demo runs with a labelled deterministic interpretation and calls the read-only what-if tools locally. The investigation panel shows the live calls and returned results when available. The dispatcher policy owns approvals.
+## Test it yourself
 
-**Verification.** Run `.\.venv\Scripts\python.exe -m pytest -q` from the project root. The Milestone 3 rehearsal passed 150 tests, including timer-driven Story, replay, API fallback, matching schedule and table rows, and the four-order Manual close. Browser rehearsal covered unattended Story through 15:39 and Manual flood preview and confirmation. The API fallback was exercised. Live API output was not verified.
+From the repository root, use these PowerShell commands. The first prints each chapter without waiting for the dashboard timer. The second exercises Story playback and the four-order Manual rehearsal through minute 700. The third runs the full suite.
+
+```powershell
+.\.venv\Scripts\python.exe -m workflow.story_demo
+.\.venv\Scripts\python.exe -m pytest -q tests/test_story_dashboard.py tests/test_dispatcher.py::test_dispatch_day_dashboard_rehearsal_through_close
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+To investigate with a configured live backend from the terminal, append `--live` to the first command. Compare the end-of-day figures with the [verification answer key](../data/FLOOD_STORY.md#reference-lifecycle-replay).
 
 ## Demo one flood-affected day
 

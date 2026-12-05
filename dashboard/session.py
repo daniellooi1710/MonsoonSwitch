@@ -33,13 +33,7 @@ class Review:
 
     @property
     def recommendation(self):
-        greedy, optimized = self.plans.greedy, self.plans.optimized
-        if self.plans.errors or not greedy or not optimized:
-            return None
-        # Keep the Manual walkthrough's CP-SAT preference for a policy tie.
-        def score(plan):
-            return plan.totals.mandatory_misses, plan.totals.total_cost_rm
-        return min((optimized, greedy), key=score)
+        return self.plans.recommendation
 
 
 @dataclass
@@ -79,7 +73,7 @@ class DispatchSession:
         return snapshot.planning_source if isinstance(snapshot, DaySnapshot) else self.source
 
     def review(self, snapshot, label, notices=()):
-        tools = PlanningTools(self.store, snapshot=snapshot)
+        tools = PlanningTools(self.store, snapshot=snapshot, prefer_on_tie="cp_sat")
         pair = tools.compare_snapshot(snapshot, tools.policy)
         blockers = {}
         for plan in (pair.greedy, pair.optimized):
@@ -97,7 +91,7 @@ class DispatchSession:
         if before.version != version:
             raise WorkflowError("Refresh the live comparison before previewing a change.")
         after = self.store.simulate_scenario(before, change)
-        plans = PlanningTools(self.store, snapshot=after).compare_snapshot(after, "mandatory_first")
+        plans = PlanningTools(self.store, snapshot=after, prefer_on_tie="cp_sat").compare_snapshot(after, "mandatory_first")
         self.preview = Preview(version, change, label, plans, after)
 
     def confirm_preview(self):

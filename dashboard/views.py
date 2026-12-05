@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from data.finance import execution_ledger, order_ledger
+from data.finance import execution_ledger, forecast_from_ledger, order_ledger
 from workflow.day_events import DaySnapshot
 from workflow.models import Replenishment
 from workflow.planning_tools import diff_plans
@@ -32,12 +32,21 @@ def forecast_review(history, checkpoint):
     return checkpoint
 
 
-def forecasts(pair, source=None):
+def forecasts(pair, source=None, opening=None):
     for col, (label, plan) in zip(st.columns(2), [("Greedy", pair.greedy), ("CP-SAT", pair.optimized)]):
         if plan:
             col.metric(f"{label} projected loss", money(plan.totals.total_cost_rm))
             col.caption(f"{plan.totals.on_time} on time · {plan.totals.late} late · "
                         f"{plan.totals.unassigned} unassigned · {plan.totals.mandatory_misses} mandatory misses")
+            if plan.ledger_rm:
+                totals = forecast_from_ledger(plan.ledger_rm)
+                col.write(f"Projected revenue {money(totals['revenue_rm'])} · "
+                          f"Order contribution {money(totals['contribution_rm'])}")
+                if opening and opening.ledger_rm:
+                    baseline = forecast_from_ledger(opening.ledger_rm)
+                    col.caption("Change from opening · " + " · ".join(
+                        f"{label} RM{totals[key] - baseline[key]:+,}" for label, key in (
+                            ("revenue", "revenue_rm"), ("contribution", "contribution_rm"), ("loss", "loss_rm"))))
         else:
             col.warning(f"{label} plan unavailable")
     for planner, error in pair.errors.items():
@@ -71,9 +80,10 @@ def preview_panel(run):
     st.subheader(f"What-if · {preview.label}")
     st.caption(f"Based on live version {preview.base_version}. Both forecasts use the edited inputs.")
     st.json(preview.change.model_dump(exclude_none=True), expanded=False)
-    forecasts(preview.plans, run.source_for(preview.snapshot) if run.dataset != "dispatch_day" else None)
-    old = run.history[-1].plans.optimized
-    new = preview.plans.optimized
+    forecasts(preview.plans, run.source_for(preview.snapshot) if run.dataset != "dispatch_day" else None,
+              run.history[0].recommendation)
+    old = run.history[-1].recommendation
+    new = preview.plans.recommendation
     if old and new:
         before, after = plan_choices(old), plan_choices(new)
         old_source = run.source_for(run.history[-1].snapshot)
@@ -98,7 +108,7 @@ def preview_panel(run):
                         lines.append({"Order": key, "Projected line": name.replace("_", " "),
                                       "Before": money(old_lines[name]), "After": money(amount)})
         if rows:
-            st.write("CP-SAT changes from the current plan to this preview")
+            st.write("Recommended changes from the current plan to this preview")
             st.dataframe(rows, hide_index=True)
             if lines:
                 with st.expander("Changed forecast lines"):

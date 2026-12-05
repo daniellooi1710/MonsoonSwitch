@@ -242,17 +242,17 @@ class DispatchDay(SQLiteWorkflow, SharedDispatch):
 
     def _forecast(self, run, cause):
         snapshot = self._view(run, "what_if")
-        tools = PlanningTools(self, snapshot=snapshot)
+        tools = PlanningTools(self, snapshot=snapshot, prefer_on_tie="cp_sat")
         pair = tools.compare_snapshot(snapshot, "mandatory_first")
         run["comparison"] = {"version": run["version"], "minute": run["minute"], "errors": pair.errors,
                              "plans": {p.strategy: p.totals.model_dump() for p in (pair.greedy, pair.optimized) if p}}
+        plan = pair.recommendation
         for key, state in sorted(run["orders"].items()):
             if state["trip"] or state["status"] in execution.FINAL:
                 continue
-            if pair.errors:
+            if plan is None:
                 state.update(projected_rm=None, proposed_trip_id=None, blockers={})
                 continue
-            plan = pair.optimized
             selected = next((a.trip_id for a in plan.assignments if a.order_id == key), None)
             row = snapshot.planning_source["orders"][key]
             ledger = order_ledger(row, snapshot.planning_source["trips"].get(selected))
@@ -264,7 +264,7 @@ class DispatchDay(SQLiteWorkflow, SharedDispatch):
             if previous != selected or state["projected_rm"] != ledger:
                 execution.record(run, "proposal_changed", cause, key, previous_trip_id=previous,
                                  new_trip_id=selected, projected_rm=ledger,
-                                 reason="Checked CP-SAT assignment." if selected else "Unassigned in the checked plan.",
+                                 reason=f"Checked {plan.strategy} assignment." if selected else "Unassigned in the checked plan.",
                                  blockers=blockers, evidence=plan.decision_evidence.get(key, []))
             state.update(proposed_trip_id=selected, projected_rm=ledger, blockers=blockers, evidence=plan.decision_evidence.get(key, []),
                          projection_version=run["version"])
@@ -308,7 +308,7 @@ class DispatchDay(SQLiteWorkflow, SharedDispatch):
                 if e.reported_minute <= view.current_minute and e.event_id not in seen}
 
     def compare_plans(self, snapshot=None, policy="mandatory_first"):
-        return PlanningTools(self, policy=policy).compare_snapshot(snapshot or self.current_snapshot(), policy)
+        return PlanningTools(self, policy=policy, prefer_on_tie="cp_sat").compare_snapshot(snapshot or self.current_snapshot(), policy)
 
     def _remember_comparison(self, snapshot, comparison):
         if snapshot.view == "live" and snapshot.scenario_id == self._scenario_id:

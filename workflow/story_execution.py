@@ -3,8 +3,9 @@
 from copy import deepcopy
 
 from data import snapshot_version
-from data.finance import execution_ledger
+from data.finance import execution_ledger, forecast_from_ledger
 from data.flood_story import story_finance
+from solver.arrangements import explain_arrangements
 
 from .day_execution import record, release, tick, trip_stages
 from .shared import _data_plan
@@ -66,20 +67,34 @@ def execution_source(day, snapshot, feed):
 
 
 def projected_amounts(ledger):
-    contribution = ledger["fulfilled_margin"] - sum(ledger[key] for key in
-                                                     ("transport", "manpower", "loading", "penalty", "admin"))
-    return {"revenue_rm": ledger["fulfilled_revenue"], "contribution_rm": contribution,
-            "modelled_loss_rm": ledger["loss"]}
+    values = forecast_from_ledger(ledger)
+    return {"revenue_rm": values["revenue_rm"], "contribution_rm": values["contribution_rm"],
+            "modelled_loss_rm": values["loss_rm"]}
 
 
 def plan_view(plan, opening):
     amounts = projected_amounts(plan.ledger_rm)
     return {"plan_id": plan.plan_id, "snapshot_version": plan.snapshot_version, "strategy": plan.strategy,
-            "solve_status": plan.status, "check_status": "valid", "scheduled": len(plan.assignments),
+            "solve_status": "heuristic" if plan.strategy == "greedy" else plan.status,
+            "check_status": "valid", "scheduled": len(plan.assignments),
             "mandatory_misses": plan.totals.mandatory_misses, **amounts,
             "delta_from_opening": {k: amount - opening[k] for k, amount in amounts.items()},
             "trips": {a.order_id: a.trip_id for a in plan.assignments},
             "unassigned": list(plan.skipped_order_ids), "ledger_rm": plan.ledger_rm}
+
+
+def decision_rows(source, view, opening):
+    """Explain the selections with the exact IDs the workflow checked and can approve."""
+    native = _data_plan(source, view["trips"])
+    if native["ledger"] != view["ledger_rm"]:
+        raise ValueError("Order details do not reconcile with the checked strategy ledger")
+    previous = {**opening["trips"], **source["fixed_assignments"]}
+    fallback = {"greedy": "greedy_priority_then_distance", "cp_sat": "objective_choice"}
+    explain_arrangements(source, native, mandatory_first=True,
+                         fallback_reason="incumbent_choice" if view["solve_status"] == "FEASIBLE"
+                         else fallback[view["strategy"]], previous_assignments=previous)
+    return {key: {"trip_id": row["trip_id"], "reasons": row["reasons"], "outcome": row["ledger"]["outcome"],
+                  **forecast_from_ledger(row["ledger"])} for key, row in native["orders"].items()}
 
 
 def chapter_finance(day, snapshot, feed, plan, opening):
