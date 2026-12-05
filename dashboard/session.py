@@ -2,11 +2,25 @@
 
 from dataclasses import dataclass, field
 
-from data import load_scenario
+from data import dispatch_day_script, load_scenario
 from workflow import DayEvent, SharedDispatch, WorkflowError
 from workflow.day_events import DaySnapshot
 from workflow.models import PlanningSnapshot, ScenarioChange
 from workflow.planning_tools import PlanComparison, PlanningTools
+from workflow.shared import FixtureDispatch, _scenario
+from workflow.store import IncidentWorkflow
+
+
+GUARANTEED_ORDER = {"micro": "F", "smoke": "O05"}
+MISSED_SLOT_FEE_RM = 300
+
+
+class GuaranteedSlotDispatch(FixtureDispatch):
+    """Initialise the shared planners and independent checker with this rehearsal's terms."""
+
+    def __init__(self, source):
+        self._source = source
+        IncidentWorkflow.__init__(self, _scenario(source), checker=self._independent_check)
 
 
 @dataclass
@@ -30,14 +44,26 @@ class Preview:
 @dataclass
 class DispatchSession:
     dataset: str
+    guaranteed_slot: bool = False
     history: list[Review] = field(default_factory=list, init=False)
     preview: Preview | None = field(default=None, init=False)
 
     def __post_init__(self):
         self.source = load_scenario(self.dataset)
-        self.script = [] if self.dataset == "dispatch_day" else load_scenario(self.dataset, minute=1439)["events"]
-        self.store = SharedDispatch(self.dataset)
+        self.script = dispatch_day_script() if self.dataset == "dispatch_day" else load_scenario(self.dataset, minute=1439)["events"]
+        if self.guaranteed_slot:
+            order = self.source["orders"][GUARANTEED_ORDER[self.dataset]]
+            if "finance" in order:
+                order["finance"]["missed_penalty"] += MISSED_SLOT_FEE_RM
+            else:
+                order["unscheduled_cost"] += MISSED_SLOT_FEE_RM
+            self.store = GuaranteedSlotDispatch(self.source)
+        else:
+            self.store = SharedDispatch(self.dataset)
         self.record("Opening")
+        if self.dataset == "dispatch_day":
+            flood_report = next(e for e in self.script if e["id"] == "close-a2")
+            self.record("Flood report received", snapshot=self.store.advance_to(flood_report["reported_minute"]))
 
     def source_for(self, snapshot):
         return snapshot.planning_source if isinstance(snapshot, DaySnapshot) else self.source
