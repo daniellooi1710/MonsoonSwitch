@@ -191,3 +191,34 @@ Each report supplies a unique `event_id`, local `reported_minute` and `effective
 | receipt | receipt_id, hub, sku, quantity, arrival_minute |
 
 An unconfirmed receipt revision supersedes that receipt's former supply. Confirmed future receipts count from their arrival minute. A tentative reopening and a passed repair estimate leave the bay closed. Quantity, consent, processing-rate, new-order and travel-time edits use the shared candidate builder. Active work retains its approved physical and financial record when later changes require review.
+
+### 36-order flood Story for dashboard
+
+Keep one `workflow.story.StoryRun` in the Story session. It owns a private seed-2026 main store from 08:00 through the last return. Keep the Manual workspace in its own store. To pause, stop scheduling calls. To replay, read a published index. To restart, close the old run and construct another one. A timer captures the displayed run ID and step when scheduled. Repeated callbacks return the original successor. A previous run's ID cannot advance a new run.
+
+```python
+from workflow.story import StoryRun
+
+story = StoryRun(live=False)  # Offline example. The default attempts OpenAI.
+view = story.chapter()
+while not view["done"]:
+    view = story.next_step(run_id=view["run_id"], expected_step=view["step"])
+    print(view["minute"], view["chapter"], view["finance"]["earned_so_far"])
+opening = story.chapter(0)
+story.close()
+```
+
+| Chapter fields | Dashboard use |
+| --- | --- |
+| `run_id`, `step`, `chapter`, `minute`, `snapshot_version`, `done` | Session identity, playback and clock. All minutes are integers after midnight in Malaysia. |
+| `feed`, `investigation`, `agent_source` | Only evidence reported so far. Inspect the extraction and clarification sources, actual tool arguments and results, and model status. Label deterministic and mixed investigations on screen. |
+| `reason`, `gate_access`, `affected_order_ids` | Explain the simulated dispatcher's current decision. The depot's 12:15 verified reply confirms access. Both gates stay closed when the noon estimate passes. |
+| `opening`, `comparison`, `recommended_plan_id` | Checked greedy and CP-SAT results with IDs, source versions, assignments, integer RM and deltas from the opening forecast. Between decisions the comparison retains its original version. |
+| `approved_plan_ids`, `fixed_assignments`, `orders`, `trips`, `inventory` | Join order and trip IDs to customers, cartons, trucks, bays, planned service and return times. Compare fixed assignments before and after the reopening. |
+| `history`, `events_this_step`, `actuals`, `finance`, `draft_batches` | Show cumulative and incremental lifecycle events, per-order actuals, remaining forecast, projected close and unsent bilingual customer/driver drafts. |
+
+The simulated dispatcher first protects locked work, then selects the fewest mandatory misses and lowest modelled loss among the two checked plans. An exact policy tie selects greedy. Approval rechecks the named plan against its source version. The driver report authorizes read-only investigation. The runner alone confirms trusted depot messages and approves plans. A partial model investigation is completed with labelled deterministic calls to the same tools.
+
+At 08:20, the full-closure what-if gives both plans 16 trips. At 08:22 the supervisor confirms the closure, effective at 08:20. Choosing O31 for B0's slot brings RM66 more projected revenue, RM2 less projected contribution and RM17 less modelled loss than choosing O30. At 12:15 the verified reopening keeps the 16 approvals and adds seven. At the 15:40 close, 23 deliveries have earned RM15,765. The shared Story finance report includes RM7,672 realised order contribution, four cancellation admin charges and RM1,014 remaining loss exposure on nine deferrals. Its per-order recognition and forecast buckets are authoritative for Story. The raw execution ledger under `actuals` reports lifecycle statuses and trip charges before cancellation admin. The external RM29 commitment is separate.
+
+Run `.\.venv\Scripts\python.exe -m workflow.story_demo --live` for the configured OpenAI Responses backend. Omit `--live` for deterministic playback. Add `--trace <path>` to capture a compact JSON execution. [Captured run](story_trace.json) records real Python planning and checker results with the model unavailable. The dashboard can inspect the full tool payload in `view["investigation"]["calls"]`. Story consumes verification's [published feed and finance contract](../data/FLOOD_STORY.md).
