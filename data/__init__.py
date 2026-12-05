@@ -154,7 +154,11 @@ def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None
     ):
         return "loading slot unavailable"
     started_appointment = "appointments" in snapshot and fixed and trip["start"] <= snapshot["minute"]
-    if "cartons_per_minute" in slot and not started_appointment:
+    history = snapshot.get("history", {}).get(trip["order"], {})
+    executed_load = (fixed and trip["start"] <= snapshot["minute"]
+                     and history.get("status") in ("loading", "in_transit", "dispatched", "servicing", "delivered")
+                     and history.get("trip_id") == snapshot.get("fixed_assignments", {}).get(trip["order"]))
+    if "cartons_per_minute" in slot and not (started_appointment or executed_load):
         cartons = sum(order["sku"].values())
         rate = slot["cartons_per_minute"]
         if trip["depart"] - trip["start"] < slot["base_minutes"] + (cartons + rate - 1) // rate:

@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping
 from pydantic import ValidationError
 
 from agent import IncidentDraft
+from data.finance import order_ledger
 
 from .models import ApprovalPlan, CheckResult, PlanningSnapshot, PlanResult, Policy, ScenarioChange, WorkflowModel
 from .store import IncidentWorkflow, StaleSnapshotError, WorkflowError, trip_blockers
@@ -64,9 +65,10 @@ class PlanningTools:
         policy: Policy = "mandatory_first",
         greedy: Callable[[PlanningSnapshot, Policy], PlanResult] | None = None,
         optimize: Callable[[PlanningSnapshot, Policy], PlanResult] | None = None,
+        snapshot: PlanningSnapshot | None = None,
     ):
         self.workflow = workflow
-        self.snapshot = workflow.current_snapshot()
+        self.snapshot = snapshot if snapshot is not None else workflow.current_snapshot()
         self.policy = policy
         self.draft = draft.model_copy(deep=True) if draft is not None else None
         self.scenarios = {key: change.model_copy(deep=True) for key, change in (scenarios or {}).items()}
@@ -78,7 +80,7 @@ class PlanningTools:
     def _at_version(self, version: int | None) -> PlanningSnapshot:
         if version is not None and version != self.snapshot.version:
             raise StaleSnapshotError("Use the snapshot version shown for this run.")
-        if self.workflow.current_snapshot().version != self.snapshot.version:
+        if not self.snapshot.hypothetical and self.workflow.current_snapshot().version != self.snapshot.version:
             raise StaleSnapshotError("The actual scenario changed. Start a new investigation.")
         return self.snapshot
 
@@ -152,12 +154,23 @@ class PlanningTools:
                 greedy=candidates.get("greedy"), optimized=candidates.get("optimized"), errors=errors,
                 recommended_plan_id=recommended.plan_id if recommended is not None and not errors else None,
             )
+            remember = getattr(self.workflow, "_remember_comparison", None)
+            if remember is not None:
+                remember(snapshot, self._comparisons[snapshot.scenario_id])
         return self._comparisons[snapshot.scenario_id]
 
     def compare_plans(self, version: int, policy: Policy) -> PlanComparison:
         if policy != self.policy:
             raise WorkflowError("Use the planning policy selected by dispatch.")
         return self._compare(self._at_version(version), policy).model_copy(deep=True)
+
+    def compare_snapshot(self, snapshot: PlanningSnapshot, policy: Policy) -> PlanComparison:
+        """Compare a displayed view, including a recorded minute or an isolated edit."""
+        if policy != self.policy:
+            raise WorkflowError("Use the planning policy selected by dispatch.")
+        if not snapshot.hypothetical and snapshot != self._at_version(snapshot.version):
+            raise WorkflowError("Use the current snapshot of this run.")
+        return self._compare(snapshot, policy).model_copy(deep=True)
 
     def simulate_scenario(self, version: int, proposed_change: str) -> dict:
         snapshot = self._at_version(version)
@@ -207,13 +220,24 @@ class PlanningTools:
 
     def explain_plan(self, plan_id: str) -> dict:
         snapshot, plan = self._lookup_plan(plan_id)
-        return {
+        explanation = {
             "plan_id": plan_id, "snapshot_version": snapshot.version, "hypothetical": snapshot.hypothetical,
             "status": plan.status, "strategy": plan.strategy, "totals": plan.totals.model_dump(),
             "ledger_rm": plan.ledger_rm,
             "assignments": [item.model_dump() for item in plan.assignments],
             "unassigned": [self.list_blockers(order_id, plan_id) for order_id in plan.skipped_order_ids],
         }
+        from .day_events import DaySnapshot
+        if isinstance(snapshot, DaySnapshot):
+            source = snapshot.planning_source
+            selected = {a.order_id: a.trip_id for a in plan.assignments}
+            explanation["order_details"] = {
+                key: {"trip_id": selected.get(key), "trip": source["trips"].get(selected.get(key)),
+                      "projected_rm": order_ledger(row, source["trips"].get(selected.get(key))),
+                      "realised_rm": snapshot.order_states[key]["realised_rm"]}
+                for key, row in source["orders"].items()
+            }
+        return explanation
 
     def draft_updates(self, approved_plan_id: str) -> dict:
         self._at_version(None)
