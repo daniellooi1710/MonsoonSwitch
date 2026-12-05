@@ -38,11 +38,7 @@ def day_clock(run):
             state.playing = False
             state.day_history_minute = None
             st.rerun()
-        if recorded is None:
-            following = store.next_event_minute()
-        else:
-            following = next((r.snapshot.current_minute for r in run.history
-                              if r.snapshot.current_minute > minute), None)
+        following = store.next_event_minute() if recorded is None else store.next_recorded_minute(recorded)
         speed = st.selectbox("Playback speed", (1, 2, 4), format_func=lambda n: f"{n}×")
         play, step = st.columns(2)
         if play.button("Pause" if state.playing else "Play", disabled=following is None and not state.playing):

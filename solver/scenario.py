@@ -135,7 +135,8 @@ def solver_snapshot(snapshot: dict) -> PlanningSnapshot:
         if row is None:
             raise ValueError(f"Fixed trip {trip_id} is missing for {key}; approval requires review")
         period = unavailable_period(snapshot, row)
-        if period:
+        status = snapshot.get("history", {}).get(key, {}).get("status")
+        if period and not (status == "delivered" and row["end"] <= snapshot["minute"]):
             raise ValueError(_outage_review(snapshot, key, row, period))
         issue = trip_issue(snapshot, row, fixed=True)
         if row["order"] != key or issue:

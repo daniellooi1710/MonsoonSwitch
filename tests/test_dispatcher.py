@@ -113,6 +113,56 @@ def test_edits_and_approval_guards(monkeypatch):
     assert widget(ui.button, "Approve CP-SAT plan").disabled
 
 
+def test_loading_rate_preview_shows_retimed_trip_before_confirmation():
+    ui = app()
+    ui.selectbox(key="dataset").select("dispatch_day").run()
+    store = ui.session_state.runs["dispatch_day"].store
+    opening = store.current_snapshot()
+    section(ui, "Change inputs")
+    widget(ui.selectbox, "Change type").select("Loading rate").run()
+    widget(ui.selectbox, "Loading bay").select("B1").run()
+    widget(ui.number_input, "Cartons per minute").set_value(2).run()
+    click(ui, "Preview change")
+
+    assert ui.dataframe, "A same-price trip with new times must appear in the preview"
+    row = ui.dataframe[0].value.set_index("Order").loc["G1"]
+    assert row["Before"] == row["After"] == "G1-B1-BT1-540"
+    assert row["Loss before"] == row["Loss after"] == "RM32"
+    assert row["Departure"] == "09:06 → 09:08"
+    assert row["Service"] == "09:16 → 09:18"
+    assert row["Return"] == "09:30 → 09:32"
+    assert store.current_snapshot() == opening
+    click(ui, "Confirm change")
+    section(ui, "Dispatch board")
+    confirmed = ui.dataframe[0].value.set_index("Order / booking").loc["G1"]
+    assert list(confirmed[["Departure", "Service", "Return"]]) == ["09:08", "09:18", "09:32"]
+
+
+def test_board_flags_a_delivered_orders_truck_until_its_return():
+    ui = app()
+    ui.selectbox(key="dataset").select("dispatch_day").run()
+    click(ui, "Approve CP-SAT plan")
+    trip = ui.session_state.runs["dispatch_day"].store.current_snapshot().order_states["SUP"]["trip"]
+    widget(ui.number_input, "Minute of day").set_value(trip["service_end"] + 1).run()
+    click(ui, "Advance clock")
+    section(ui, "Change inputs")
+    widget(ui.selectbox, "Change type").select("Vehicle delay").run()
+    widget(ui.selectbox, "Truck").select(trip["truck"]).run()
+    widget(ui.number_input, "Available again at minute").set_value(600).run()
+    widget(ui.button, "Preview change").click().run()
+    assert not ui.exception
+    assert any("Dispatcher review required for SUP" in e.value for e in ui.error)
+    widget(ui.button, "Confirm change").click().run()
+    assert not ui.exception and widget(ui.button, "Approve CP-SAT plan").disabled
+    section(ui, "Dispatch board")
+    board = ui.dataframe[0].value.set_index("Order / booking")
+    assert board.loc["SUP", "Status"] == "Delivered"
+    assert board.loc["SUP", "Trip alert"] == f"truck {trip['truck']} unavailable until 600."
+    widget(ui.number_input, "Minute of day").set_value(trip["end"]).run()
+    click(ui, "Advance clock")
+    assert "Trip alert" not in ui.dataframe[0].value
+
+
 def test_dispatch_day_dashboard_rehearsal_through_close():
     ui = app()
     ui.selectbox(key="dataset").select("dispatch_day").run()
@@ -151,6 +201,17 @@ def test_dispatch_day_dashboard_rehearsal_through_close():
     advance(551)
     assert widget(ui.metric, "Earned revenue").value == "RM600"
     assert ui.dataframe[0].value.set_index("Order").loc["MEAL", "foregone margin"] == "RM108"
+    store = ui.session_state.runs["dispatch_day"].store
+    live = store.current_snapshot()
+    widget(ui.number_input, "Minute of day").set_value(518).run()
+    click(ui, "View recorded minute")
+    for minute in (520, 527, 535, 539, 543):
+        click(ui, "Next event")
+        assert ui.session_state.day_history_minute == minute
+        assert widget(ui.button, "Approve CP-SAT plan").disabled
+    assert widget(ui.metric, "Earned revenue").value == "RM600"
+    click(ui, "Return to live")
+    assert store.current_snapshot() == live
     advance(565)
     report("grocer-consent", discard_first=True)
     advance(600)

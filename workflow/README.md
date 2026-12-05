@@ -163,7 +163,7 @@ Equivalent A trucks may be selected. Use the version returned by the store. Vers
 
 ### Playback, history and alternatives
 
-- `current_snapshot()` returns the live minute and version. `next_event_minute()` and `next_event()` let the UI pause at the next known playback boundary. A repeated tick at the same minute has one effect.
+- `current_snapshot()` returns the live minute and version. `next_event_minute()` and `next_event()` let the UI pause at the next known live event. During replay, `next_recorded_minute(minute)` reads the next saved checkpoint from SQLite, including lifecycle events recorded during a clock jump. It returns `None` at the end of the recorded day.
 - `seek(minute, version=None)` reads what was known at that recorded point. `preview_change(event, snapshot=view)` accepts live and historical checkpoints. `view` is one of `live`, `historical` or `what_if`. Return to `current_snapshot()` to continue live playback.
 - `with closing(day.fork(500)) as alternative` starts an independent in-memory day with the recorded history through 500. Confirm an additional A1 closure there to rehearse a contractual miss. Fork at 605 and submit a BT1 delay through 640 to keep G1 deferred while G2 loads at 650.
 - `order_states[id]` holds terms, status, proposed and approved trip IDs, approval version, the frozen trip, blockers by trip, projected ledger and realised RM. A trip has `hub`, `truck`, `driver`, `slot`, `start`, `depart`, `arrive` (service start), `service_end` and `end` (return). Stock is consumed at loading. Delivery posts at service completion. A returned vehicle leaves its order marked delivered.

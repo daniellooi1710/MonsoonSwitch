@@ -41,18 +41,23 @@ def preview_panel(run):
     new = preview.plans.optimized
     if old and new:
         before, after = plan_choices(old), plan_choices(new)
+        old_source = run.source_for(run.history[-1].snapshot)
+        new_source = run.source_for(preview.snapshot)
         rows = []
         lines = []
         for order in run.history[-1].snapshot.orders:
             key = order.order_id
             old_id, new_id = before.get(key), after.get(key)
-            old_source = run.source_for(run.history[-1].snapshot)
-            new_source = run.source_for(preview.snapshot)
-            old_lines = order_ledger(old_source["orders"][key], old_source["trips"].get(old_id))
-            new_lines = order_ledger(new_source["orders"][key], new_source["trips"].get(new_id))
-            if old_id != new_id or old_lines != new_lines:
+            old_trip, new_trip = old_source["trips"].get(old_id), new_source["trips"].get(new_id)
+            old_lines = order_ledger(old_source["orders"][key], old_trip)
+            new_lines = order_ledger(new_source["orders"][key], new_trip)
+            old_times, new_times = trip_times(old_trip or {}), trip_times(new_trip or {})
+            retimed = {stage: f"{old_times[stage]} → {after_time}" for stage, after_time in new_times.items()
+                       if old_times[stage] != after_time}
+            if old_id != new_id or old_lines != new_lines or retimed:
                 rows.append({"Order": key, "Before": old_id or "Unassigned", "After": new_id or "Unassigned",
-                             "Loss before": money(old_lines["loss"]), "Loss after": money(new_lines["loss"])})
+                             "Loss before": money(old_lines["loss"]), "Loss after": money(new_lines["loss"]),
+                             **retimed})
                 for name, amount in new_lines.items():
                     if name != "outcome" and old_lines[name] != amount:
                         lines.append({"Order": key, "Projected line": name.replace("_", " "),
@@ -63,18 +68,22 @@ def preview_panel(run):
                 with st.expander("Changed forecast lines"):
                     st.dataframe(lines, hide_index=True)
         else:
-            st.info("The CP-SAT assignments and projected loss per order are unchanged.")
+            st.info("The preview matches the current CP-SAT assignments, trip times and projected order ledger.")
     before, after = run.history[-1].snapshot, preview.snapshot
     kept = {a.order_id for a in after.fixed_approvals}
     at_risk = [a.order_id for a in before.fixed_approvals if a.order_id not in kept]
     st.caption(f"Eligible trips {len(before.trips)} → {len(after.trips)} · Approvals at risk: {', '.join(at_risk) or 'none'}")
 
 
+def trip_times(trip):
+    return {"Load": clock(trip.get("start")), "Departure": clock(trip.get("depart")),
+            "Arrival": clock(trip.get("site_arrival", trip.get("arrive"))), "Service": clock(trip.get("arrive")),
+            "Service end": clock(trip.get("service_end")), "Return": clock(trip.get("end"))}
+
+
 def trip_row(key, trip, status):
     return {"Order / booking": key, "Status": status, "Depot": trip["hub"], "Truck": trip["truck"],
-            "Driver": trip["driver"], "Bay": trip["slot"], "Load": clock(trip["start"]),
-            "Departure": clock(trip["depart"]), "Arrival": clock(trip.get("site_arrival", trip.get("arrive"))),
-            "Service": clock(trip.get("arrive")), "Return": clock(trip["end"])}
+            "Driver": trip["driver"], "Bay": trip["slot"], **trip_times(trip)}
 
 
 def board(run, review, plan):
@@ -90,7 +99,13 @@ def board(run, review, plan):
             status = "Proposed"
             if fixed.get(key) == trip_id:
                 status = review.snapshot.order_states[key]["status"].capitalize() if day else "Approved"
-            rows.append(trip_row(key, source["trips"][trip_id], status))
+            trip = source["trips"][trip_id]
+            row = trip_row(key, trip, status)
+            if day and review.snapshot.current_minute < trip["end"]:
+                alert = review.snapshot.order_states[key].get("transit_exception")
+                if alert:
+                    row["Trip alert"] = alert
+            rows.append(row)
         else:
             status = review.snapshot.order_states[key]["status"].capitalize() if day else "Unassigned" if plan else "Awaiting plan"
             rows.append({"Order / booking": key, "Status": status})
