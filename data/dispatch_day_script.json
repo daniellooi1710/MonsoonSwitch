@@ -1,0 +1,12 @@
+[
+  {"id":"opening-milk","reported_minute":480,"effective_minute":540,"kind":"receipt","receipt_id":"B-MILK-01","quantity":12,"confirmed":true},
+  {"id":"close-a2","reported_minute":500,"effective_minute":500,"kind":"bay_closed","bay":"A2","estimated_restore":560},
+  {"id":"withdraw-milk","reported_minute":515,"effective_minute":600,"kind":"receipt","receipt_id":"B-MILK-01","quantity":12,"confirmed":false},
+  {"id":"approve-sup","reported_minute":518,"effective_minute":518,"kind":"approval","assignments":{"SUP":"SUP-A1-AT1-520"}},
+  {"id":"expire-meal","reported_minute":551,"effective_minute":551,"kind":"expiry","order":"MEAL"},
+  {"id":"grocer-consent","reported_minute":565,"effective_minute":565,"kind":"consent","order":"G1","window_end":640},
+  {"id":"receive-milk","reported_minute":600,"effective_minute":600,"kind":"receipt","receipt_id":"B-MILK-01","quantity":12,"confirmed":true},
+  {"id":"release-g2","reported_minute":605,"effective_minute":605,"kind":"release","order":"G2"},
+  {"id":"approve-grocer","reported_minute":606,"effective_minute":606,"kind":"approval","assignments":{"G1":"G1-B1-BT1-610","G2":"G2-B1-BT1-650"}},
+  {"id":"restore-a2","reported_minute":620,"effective_minute":620,"kind":"bay_open","bay":"A2"}
+]

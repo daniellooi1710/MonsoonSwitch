@@ -1,0 +1,38 @@
+{
+  "name": "dispatch_day", "seed": 2026, "timezone": "Asia/Kuala_Lumpur", "initial_minute": 480,
+  "products": {
+    "RICE": {"price": 50, "avoidable_cost": 32, "grams": 1000, "millilitres": 1000},
+    "MILK": {"price": 36, "avoidable_cost": 24, "grams": 1000, "millilitres": 1000},
+    "WATER": {"price": 0, "avoidable_cost": 0, "grams": 1000, "millilitres": 1000}
+  },
+  "hubs": {"A": {"stock": {"RICE": 32}}, "B": {"stock": {"MILK": 0, "WATER": 1}}},
+  "customers": {
+    "supermarket": {"profile": "supermarket", "frequency": "daily", "contract_type": "contract", "missed_penalty": 120, "late_cost": 0},
+    "restaurant": {"profile": "restaurant", "frequency": "frequent rush", "contract_type": "spot", "missed_penalty": 0, "late_cost": 0},
+    "grocer": {"profile": "independent grocer", "frequency": "regular", "contract_type": "flexible", "missed_penalty": 0, "late_cost": 6},
+    "kiosk": {"profile": "ad hoc buyer", "frequency": "one off", "contract_type": "spot", "missed_penalty": 0, "late_cost": 0}
+  },
+  "orders": {
+    "SUP": {"customer": "supermarket", "release_minute": 480, "mandatory": true, "urgency": "normal", "window": [530,550], "sla": 550, "sku": {"RICE":12}, "unscheduled_outcome":"cancelled"},
+    "MEAL": {"customer": "restaurant", "release_minute": 480, "mandatory": false, "urgency": "rush", "window": [530,550], "sla": 550, "sku": {"RICE":6}, "unscheduled_outcome":"cancelled"},
+    "G1": {"customer": "grocer", "release_minute": 480, "mandatory": false, "urgency": "normal", "window": [550,580], "sla": 580, "sku": {"MILK":8}, "unscheduled_outcome":"deferred", "deferred_loss_percent":50},
+    "G2": {"customer": "grocer", "release_minute": 605, "mandatory": false, "urgency": "normal", "frequency":"one-off top-up", "window": [660,690], "sla": 690, "sku": {"MILK":4}, "unscheduled_outcome":"cancelled", "late_cost":0}
+  },
+  "lanes": {"A": {"supermarket":{"km":12,"minutes":12},"restaurant":{"km":10,"minutes":10}}, "B":{"grocer":{"km":10,"minutes":10}}},
+  "service_minutes": 4, "tariff_rm": {"per_km":1,"manpower":8,"loading":4},
+  "fleet": {
+    "AT1":{"hub":"A","driver":"AD1","max_cartons":16,"max_grams":16000,"max_millilitres":16000},
+    "AT2":{"hub":"A","driver":"AD2","max_cartons":16,"max_grams":16000,"max_millilitres":16000},
+    "BT1":{"hub":"B","driver":"BD1","max_cartons":16,"max_grams":16000,"max_millilitres":16000}
+  },
+  "availability": {
+    "truck":{"AT1":[450,720],"AT2":[450,720],"BT1":[450,720]},
+    "driver":{"AD1":[450,720],"AD2":[450,720],"BD1":[450,720]},
+    "slot":{
+      "A1":{"hub":"A","window":[450,720],"appointments":[520,570,610,650],"base_minutes":4,"cartons_per_minute":4},
+      "A2":{"hub":"A","window":[450,720],"appointments":[520,570,610,650],"base_minutes":4,"cartons_per_minute":4},
+      "B1":{"hub":"B","window":[450,720],"appointments":[540,610,650],"base_minutes":4,"cartons_per_minute":4}
+    }
+  },
+  "reservations":{"LOCK":{"customer":"kiosk","hub":"B","truck":"BT1","driver":"BD1","slot":"B1","start":455,"depart":470,"end":535,"sku":{"WATER":1},"cost":18}}
+}

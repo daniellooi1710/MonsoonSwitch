@@ -1,0 +1,15 @@
+{
+  "checkpoints": {
+    "480":{"on_time":["SUP","MEAL","G1"],"loss_rm":100},
+    "500":{"on_time":["SUP","G1"],"unassigned":["MEAL"],"loss_rm":176},
+    "518":{"on_time":["SUP"],"unassigned":["MEAL","G1"],"loss_rm":192},
+    "606":{"on_time":["SUP","G2"],"late":["G1"],"unassigned":["MEAL"],"loss_rm":214}
+  },
+  "at_700": {
+    "SUP":{"status":"on_time","service_minute":539,"earned_revenue":600,"avoidable_cost":384,"gross_margin":216,"trip_charges":36,"actual_penalty":0,"foregone_margin":0,"order_contribution":180},
+    "MEAL":{"status":"cancelled","service_minute":null,"earned_revenue":0,"avoidable_cost":0,"gross_margin":0,"trip_charges":0,"actual_penalty":0,"foregone_margin":108,"order_contribution":0},
+    "G1":{"status":"late","service_minute":626,"earned_revenue":288,"avoidable_cost":192,"gross_margin":96,"trip_charges":32,"actual_penalty":6,"foregone_margin":0,"order_contribution":58},
+    "G2":{"status":"on_time","service_minute":665,"earned_revenue":144,"avoidable_cost":96,"gross_margin":48,"trip_charges":32,"actual_penalty":0,"foregone_margin":0,"order_contribution":16}
+  },
+  "totals":{"earned_revenue":1032,"avoidable_cost":672,"gross_margin":360,"trip_charges":100,"actual_penalty":6,"foregone_margin":108,"order_contribution":254,"committed_cost":18}
+}
