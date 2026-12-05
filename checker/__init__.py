@@ -113,7 +113,7 @@ def greedy_plan(snapshot: dict, policy: str | dict | None = None) -> PlanResult:
     }
     if "products" in snapshot:
         plan["ledger"] = _plan_ledger(snapshot, [row["ledger"] for row in results.values()])
-    if snapshot.get("name") == "dispatch_day":
+    if snapshot.get("name") == "dispatch_day" or "story_id" in snapshot:
         plan["snapshot_version"] = snapshot_version(snapshot)
     return plan
 
@@ -315,7 +315,7 @@ def verified_solver_plan(snapshot: dict, result) -> PlanResult:
         raise ValueError("Solver cohort service counts disagree")
 
     plan = {"orders": rows, "reservation_ids": sorted(snapshot["reservations"]), "total_cost": total}
-    if snapshot.get("name") == "dispatch_day":
+    if snapshot.get("name") == "dispatch_day" or "story_id" in snapshot:
         plan["snapshot_version"] = result.snapshot_version
     if "products" in snapshot:
         if (integer_rm(result.expected_revenue_rm), integer_rm(result.expected_margin_rm)) != (revenue, margin):
