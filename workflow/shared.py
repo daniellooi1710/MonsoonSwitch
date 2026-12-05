@@ -11,7 +11,6 @@ from data import PlanResult as DataPlan
 from data import load_scenario, snapshot_version, trip_issue
 from data.finance import order_ledger
 from data.seeded import DEFAULT_SEED
-from solver.contracts import PlanningPolicy
 
 from .models import (
     ApprovalPlan, Assignment, CheckResult, Order, PlanningSnapshot, PlanResult, PlanTotals,
@@ -124,33 +123,13 @@ def _workflow_plan(source, snapshot, native, strategy) -> PlanResult:
         if key not in source["fixed_assignments"]:
             new_cost += row["cost"]
     return PlanResult(
-        snapshot_version=snapshot.version, scenario_id=snapshot.scenario_id, strategy=strategy, status="FEASIBLE",
+        snapshot_version=snapshot.version, scenario_id=snapshot.scenario_id, strategy=strategy,
+        status=native.get("planning", {}).get("status", "feasible").upper(),
         assignments=tuple(assignments), skipped_order_ids=tuple(skipped), ledger_rm=native.get("ledger"),
         totals=PlanTotals(total_cost_rm=native["total_cost"], new_assignment_cost_rm=new_cost,
                           on_time=on_time, late=len(assignments) - on_time, unassigned=len(skipped),
                           mandatory_misses=misses),
     )
-
-
-def _pending_solver_input(source: dict) -> dict:
-    # The public solver screens fixed trips as new candidates. Preserve any
-    # already-started fixed trip as a booking in its open-order subproblem.
-    started = {key: trip_id for key, trip_id in source["fixed_assignments"].items()
-               if source["trips"][trip_id]["start"] < source["minute"]}
-    if not started:
-        return source
-    bookings = source["reservations"].copy()
-    for key, trip_id in started.items():
-        booking_id = f"workflow:{trip_id}"
-        while booking_id in bookings:
-            booking_id = f"workflow:{booking_id}"
-        bookings[booking_id] = {**source["trips"][trip_id], "sku": source["orders"][key]["sku"], "cost": 0}
-    return {
-        **source, "reservations": bookings,
-        "orders": {k: order for k, order in source["orders"].items() if k not in started},
-        "trips": {k: trip for k, trip in source["trips"].items() if trip["order"] not in started},
-        "fixed_assignments": {k: trip for k, trip in source["fixed_assignments"].items() if k not in started},
-    }
 
 
 class SharedDispatch(IncidentWorkflow):
@@ -216,20 +195,8 @@ class SharedDispatch(IncidentWorkflow):
 
     def optimize_plan(self, snapshot: PlanningSnapshot, policy: Policy) -> PlanResult:
         source = self._planning_data(snapshot)
-        pending = _pending_solver_input(source)
         try:
-            native = solver.optimise(pending, PlanningPolicy(protect_mandatory_on_time=policy == "mandatory_first"))
+            native = solver.optimise(source, policy)
         except (RuntimeError, ValueError) as error:
             raise WorkflowError(str(error)) from error
-        if pending is not source:
-            errors = checker.check_plan(pending, native)
-            if errors:
-                raise WorkflowError(" ".join(errors))
-            selected = {**source["fixed_assignments"],
-                        **{key: row["trip_id"] for key, row in native["orders"].items() if row["trip_id"] is not None}}
-            # Price the full cohort once against the actual snapshot, including
-            # the original fixed rows and only the genuine external commitments.
-            native = _data_plan(source, selected)
-        # The public RM result exposes assignments and costs. Proof status
-        # stays internal to the solver, so report only checked feasibility.
         return _workflow_plan(source, snapshot, native, "cp_sat")
