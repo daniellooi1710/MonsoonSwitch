@@ -73,9 +73,10 @@ def day_editor(run, review):
     if reports:
         kinds.insert(0, "Reported change")
     kind = st.selectbox("Change type", kinds, key="day_edit_kind")
+    draft_key = f"manual_{snap.scenario_id}_{snap.version}"
     if kind == "Reported change":
         event_id = st.selectbox("Rehearsal report", list(reports),
-                                format_func=lambda k: f"{clock(reports[k].reported_minute)} · {k}")
+                                format_func=lambda k: f"{clock(reports[k].reported_minute)} · {k}", key=f"{draft_key}_rehearsal_report")
         event = reports[event_id]
         label = event_id
     else:
@@ -86,39 +87,39 @@ def day_editor(run, review):
             if not open_orders:
                 st.info("All released orders have started or closed.")
                 return
-            key = st.selectbox("Customer order", open_orders)
+            key = st.selectbox("Customer order", open_orders, key=f"{draft_key}_customer_order")
             order = source["orders"][key]
             if kind == "Customer window":
-                start = st.number_input("Receiving window starts", 0, 1439, order["window"][0])
-                end = st.number_input("Receiving window ends", start, 1439, max(start, order["window"][1]))
-                late = st.checkbox("Customer consents to late delivery", value=order.get("late_allowed", False))
+                start = st.number_input("Receiving window starts", 0, 1439, order["window"][0], key=f"{draft_key}_receiving_window_starts_{key}")
+                end = st.number_input("Receiving window ends", start, 1439, max(start, order["window"][1]), key=f"{draft_key}_receiving_window_ends_{key}_{start}")
+                late = st.checkbox("Customer consents to late delivery", value=order.get("late_allowed", False), key=f"{draft_key}_late_{key}")
                 change = dict(kind="customer_consent", order_id=key, receiving_start_minute=start,
                               receiving_end_minute=end, late_allowed=late)
             else:
-                quantities = {sku: st.number_input(f"{sku} cartons", min_value=1, value=count)
+                quantities = {sku: st.number_input(f"{sku} cartons", min_value=1, value=count, key=f"{draft_key}_cartons_{key}_{sku}")
                               for sku, count in order["sku"].items()}
                 change = dict(kind="order_quantity", order_id=key, sku=quantities)
         elif kind == "Vehicle delay":
-            truck = st.selectbox("Truck", list(source["fleet"]))
-            available = st.number_input("Available again at minute", minute, 1439, minute)
+            truck = st.selectbox("Truck", list(source["fleet"]), key=f"{draft_key}_truck")
+            available = st.number_input("Available again at minute", minute, 1439, minute, key=f"{draft_key}_available_{truck}")
             change = dict(kind="resource_delay", resource="truck", resource_id=truck, available_minute=available)
         elif kind in ("Bay availability", "Loading rate"):
-            bay = st.selectbox("Loading bay", list(snap.bay_open))
+            bay = st.selectbox("Loading bay", list(snap.bay_open), key=f"{draft_key}_loading_bay")
             if kind == "Bay availability":
-                change = dict(kind="bay_status", slot=bay, open=st.checkbox("Bay open", value=snap.bay_open[bay]))
+                change = dict(kind="bay_status", slot=bay, open=st.checkbox("Bay open", value=snap.bay_open[bay], key=f"{draft_key}_bay_open_{bay}"))
             else:
                 rate = source["availability"]["slot"][bay]["cartons_per_minute"]
                 change = dict(kind="processing_rate", slot=bay,
-                              cartons_per_minute=st.number_input("Cartons per minute", min_value=1, value=rate))
+                              cartons_per_minute=st.number_input("Cartons per minute", min_value=1, value=rate, key=f"{draft_key}_cartons_per_minute_{bay}"))
         else:
-            hub = st.selectbox("Receiving depot", list(source["hubs"]))
-            sku = st.selectbox("Receipt SKU", list(source["hubs"][hub]["stock"]))
-            receipt_id = st.text_input("Receipt ID", value=f"{hub}-{sku}-{snap.version}").strip()
+            hub = st.selectbox("Receiving depot", list(source["hubs"]), key=f"{draft_key}_receiving_depot")
+            sku = st.selectbox("Receipt SKU", list(source["hubs"][hub]["stock"]), key=f"{draft_key}_receipt_sku_{hub}")
+            receipt_id = st.text_input("Receipt ID", value=f"{hub}-{sku}-{snap.version}", key=f"{draft_key}_receipt_id_{hub}_{sku}").strip()
             if not receipt_id:
                 return
             change = dict(kind="receipt", receipt_id=receipt_id, hub=hub, sku=sku,
-                          quantity=st.number_input("Cartons received", min_value=1, value=1),
-                          arrival_minute=st.number_input("Stock available from minute", minute, 1439, minute))
+                          quantity=st.number_input("Cartons received", min_value=1, value=1, key=f"{draft_key}_cartons_received"),
+                          arrival_minute=st.number_input("Stock available from minute", minute, 1439, minute, key=f"{draft_key}_stock_minute"))
         label = kind
         event = DayEvent(event_id=f"edit-{snap.version}-{change['kind']}", reported_minute=minute,
                          effective_minute=minute, change=change)

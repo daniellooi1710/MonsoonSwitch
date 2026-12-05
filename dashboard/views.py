@@ -22,7 +22,7 @@ def plan_choices(plan):
 
 def forecast_review(history, checkpoint):
     """Show the pair considered at a reference-scenario approval, including in playback."""
-    if checkpoint.label == "Approved CP-SAT plan" and not isinstance(checkpoint.snapshot, DaySnapshot):
+    if checkpoint.label.startswith("Approved ") and not isinstance(checkpoint.snapshot, DaySnapshot):
         # Approval advances the workflow exactly one version. The prior review holds
         # both checked plans before dispatch reserved the chosen trips.
         for review in reversed(history):

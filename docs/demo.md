@@ -6,9 +6,29 @@ From the project root, launch the dashboard in PowerShell.
 .\.venv\Scripts\python.exe -m streamlit run app.py
 ```
 
-Open the local Streamlit URL. The default **Flood response** workspace starts at 08:20 in Selangor with a simulated report of floodwater at loading bay A2. **Reset this scenario** starts a fresh rehearsal.
+Open the local Streamlit URL. **Story demo** starts at 08:00 MYT and advances through seven chapters in roughly three minutes. Keep the tab open. **Pause Story** holds the current chapter. **Replay Story** uses the completed run's saved chapters. **Restart Story** creates a fresh private simulation. Choosing **Manual workspace** pauses Story and restores the dispatcher's own checkpoint and draft.
+
+## Three-minute presentation
+
+| Chapter | What the audience sees | Pitch cue |
+| --- | --- | --- |
+| 08:00 opening | All 36 orders scheduled. RM24,433 projected revenue, RM12,222 projected contribution and RM1,398 modelled loss. | “We start with two depots and 36 customer promises. Revenue is still a forecast until the deliveries finish.” |
+| 08:20 driver report | The Malay message identifies floodwater at A-east and asks about A-west. Two isolated what-ifs leave the live gates open. A-east alone still allows 24 orders and RM16,025 projected revenue under CP-SAT. | “One flooded entrance and an inaccessible depot require different dispatch decisions. The driver has only seen the east gate.” |
+| 08:20 depot confirmation | Both gates close. Both checked plans serve 16. Greedy assigns B0 at 14:15 to O30, arriving 14:57. CP-SAT keeps O31, arriving 14:34. | “The policy protects mandatory service first. CP-SAT cuts modelled loss by RM17 and projects RM66 more revenue, while order contribution falls RM2.” |
+| 09:20 estimate | The depot estimates reopening at 10:30. Trucks already approved at B continue working. | “An estimate can inform a customer update. Only verified access releases capacity.” |
+| 10:35 verified reopening | The dispatcher checks the new forecast and reserves eligible work around previously approved trips. | “Follow the same order ID from its promise to its truck, bay and return.” |
+| 13:20 afternoon | The clock and fleet schedule show returned, active and future trips. Earned revenue grows as service finishes. | “An approval reserves resources. A completed service earns the revenue.” |
+| 15:39 close | 28 on time, six deferred, two cancelled. RM18,857 earned, RM9,329 realised order contribution and RM0 remaining revenue forecast. The RM29 external booking stays separate. | “Every ringgit of earned revenue has an order row. Driver and customer updates are available as drafts.” |
+
+**Integration handoff.** The dashboard adapter in `dashboard/story_run.py` uses the main workflow store, read-only planning tools, dispatch-day execution transitions and the shared execution ledger. Its synthetic feed and chapter schedule provide the presentation inputs pending the teammates' shared Story feed and runner. Each chapter retains its snapshot/version, strategy pair, approved assignments, execution history, actuals and available drafts. Replay reads the saved results. Projected contribution deducts modelled trip charges, penalties and administration from fulfilled margin. Realised contribution uses posted charges, earned margin and actual penalties under the execution ledger.
+
+For live extraction and investigation, configure `OPENAI_API_KEY` in the launching process. Without an available API the same demo runs with a labelled deterministic interpretation and calls the read-only what-if tools locally. The investigation panel shows the live calls and returned results when available. The dispatcher policy owns approvals.
+
+**Verification.** Run `.\.venv\Scripts\python.exe -m pytest -q` from the project root. The Milestone 3 rehearsal passed 150 tests, including timer-driven Story, replay, API fallback, matching schedule and table rows, and the four-order Manual close. Browser rehearsal covered unattended Story through 15:39 and Manual flood preview and confirmation. The API fallback was exercised. Live API output was not verified.
 
 ## Demo one flood-affected day
+
+Choose **Manual workspace**. The default **Flood response** view starts at 08:20 with a simulated report of floodwater at loading bay A2. **Reset this scenario** starts a fresh Manual rehearsal.
 
 The top card shows the shift time and whether you are viewing live operations, a recorded minute or a preview. The four figures below it track completed deliveries, checked projected loss, earned revenue and realised contribution. The incident card holds the next dispatcher decision. **Fleet schedule** shows each truck from loading to return, with different colours for proposals, committed trips and external bookings. The dashed line marks the current time. Depot capacity and recent activity update as you confirm reports and advance the clock.
 

@@ -7,7 +7,9 @@ from workflow import StaleSnapshotError, WorkflowError
 
 
 def app():
-    return AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=90).run()
+    ui = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=90)
+    ui.session_state["mode"] = "Manual workspace"
+    return ui.run()
 
 
 def widget(items, label):
