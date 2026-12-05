@@ -1,6 +1,7 @@
 """Scenario loading and the shared planner data contract."""
 
 import json
+from hashlib import sha256
 from copy import deepcopy
 from pathlib import Path
 from typing import NotRequired, TypedDict
@@ -51,23 +52,52 @@ def access_scenario(snapshot: dict, event: dict) -> dict:
     return scenario
 
 
-def trip_issue(snapshot: dict, trip: dict) -> str | None:
+def snapshot_version(snapshot: dict) -> str:
+    """Identify the complete fixture state, including what-if events and approvals."""
+    payload = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+    return sha256(payload.encode()).hexdigest()
+
+
+def protect_mandatory(policy: str | dict | None) -> bool:
+    """Accept the workflow's named policies and the legacy fixture option."""
+    if policy is None or policy == "mandatory_first":
+        return True
+    if policy == "minimize_loss":
+        return False
+    if isinstance(policy, dict):
+        value = policy.get("prioritize_mandatory", True)
+        if type(value) is bool:
+            return value
+    raise ValueError(f"Unknown planning policy: {policy!r}")
+
+
+def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None:
     """Check candidate constraints that do not depend on other selections."""
     order = snapshot["orders"][trip["order"]]
     if not trip["start"] < trip["depart"] <= trip["arrive"] < trip["end"]:
         return "invalid trip times"
+    if not fixed and trip["start"] < snapshot["minute"]:
+        return "loading has already started"
     if trip.get("available_from", 0) > snapshot["minute"]:
         return "trip is awaiting confirmed reopening"
-    stages = {"departure": trip["depart"]}
-    if "gate" in trip:
-        stages.update({"loading": trip["start"], "return": trip["end"]})
-    for stage, minute in stages.items():
+    if trip.get("requires_confirmed_reopening") and not any(
+        event["hub"] == trip["hub"] and event["access"] == "open"
+        and event.get("gate") in (None, trip.get("gate"))
+        and event.get("access_direction", "both") in ("both", "inbound")
+        and event["minute"] <= min(snapshot["minute"], trip["start"])
+        for event in snapshot["events"]
+    ):
+        return "trip is awaiting confirmed reopening"
+    stages = (("departure", "outbound", trip["depart"]), ("loading", "inbound", trip["start"]),
+              ("return", "inbound", trip["end"]))
+    for stage, direction, minute in stages:
         access = {}
         for event in snapshot["events"]:
             gate = event.get("gate")
             if (
                 event["hub"] == trip["hub"]
                 and (gate is None or gate == trip.get("gate"))
+                and event.get("access_direction", "both") in (direction, "both")
                 and event["minute"] <= minute
                 and event["access"] in ("open", "closed")
             ):

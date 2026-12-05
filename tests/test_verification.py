@@ -36,10 +36,13 @@ def test_greedy_closure_plan(expected_plans):
     ("minute", "name"), [(500, "closure_optimal"), (635, "recovery_optimal")]
 )
 def test_checker_accepts_answer_key(minute, name, expected_plans):
-    assert check_plan(load_scenario(minute), expected_plans[name]) == []
+    snapshot = load_scenario(minute)
+    if name == "recovery_optimal":
+        snapshot["fixed_assignments"] = {"U": "D-U", "F": "B-F"}
+    assert check_plan(snapshot, expected_plans[name]) == []
 
 
-def test_standalone_cp_sat_matches_micro_key_and_preserves_approvals(expected_plans):
+def test_production_cp_sat_matches_micro_key_and_preserves_approvals(expected_plans):
     closure = load_scenario(500)
     closure_plan, status = cp_sat_plan(closure)
     assert status == "OPTIMAL"

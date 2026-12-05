@@ -9,7 +9,8 @@ deducted. Customer windows include both bounds. Late arrivals require
 customer permission and incur any stated late cost. Minimize mandatory
 on-time service misses first, then minimize financial loss for U, F, and L.
 An unscheduled U is an explicit mandatory service failure at RM50.
-Return the data.PlanResult shape shown in expected_plans.json, including
+data.solver_bridge.optimise(snapshot) runs solver.solve on this fixture and
+returns (verified RM plan, native solver result). The RM plan includes
 approved reservation IDs. The approved trip's RM9 is already committed and
 sits outside the comparison objective.
 
@@ -31,20 +32,24 @@ to the added assignment.
 
 Person 3 — starting state and event sequence
 
-Use load_scenario() for minute 480 (08:00). The approved-D commitment uses
+Use load_scenario() for minute 480 (08:00). Its original_assignments map
+places U, F and L on three Hub A trips. All three lose access at closure.
+The approved-D commitment uses
 two units of D's eight water units and reserves D4 truck, driver, and slot.
 Replay the events from scenario.json at minute 500 (08:20, A closes), 600
 (10:00, reopening unconfirmed), and 635 (10:35, reopening confirmed).
 load_scenario(minute) includes events known through that minute. A-L's
 departure at 530 falls during the closure even in the confirmed snapshot.
-A-L-recovery loads at 640 and departs at 650. The recovery snapshot is a
-replay of the full day, so keep the selected U and F trips from the closure
-plan when showing the recovery. Their trip records remain in the plan.
+A-L-recovery loads at 640 and departs at 650. Set fixed_assignments from
+the actual approved closure plan before replanning. Only fixed trips can
+have a loading start before the current minute. The RM44 cohort includes
+the two retained approvals.
 
-Person 4 — fake screen
+Person 4 — dashboard
 
-Use expected_plans.json for the closure greedy, closure optimal, and
-recovery optimal views. Display L as unscheduled when trip_id is null.
+Use expected_plans.json for acceptance checks. For live comparison use
+checker.greedy_plan(snapshot) and data.solver_bridge.optimise(snapshot).
+Display L as unscheduled when trip_id is null.
 Display approved-D as an unaffected commitment. Its RM9 is outside the
 displayed comparison totals.
 
@@ -83,5 +88,48 @@ penalties, explicit admin costs, and itemized trip costs. Fulfilled revenue
 and margin are tracked separately. Committed cost is shown outside plan loss.
 
 Run .\.venv\Scripts\python.exe -m tests.benchmark_verification from the
-repository root. The benchmark model lives under tests, pending integration
-with Person 1's solver. See BENCHMARK.txt for the measured run.
+repository root. The benchmark uses the installed solver.solve and the
+independent checker for the six seed-2026 scenarios. See BENCHMARK.txt.
+
+Cross-branch integration after main d0139ea
+
+The RM fixture is the input to both planners. The adapter applies confirmed
+access restrictions, time windows, shifts and loading limits and passes
+residual stock and free resource intervals to the solver. Native solver
+amounts are integer sen. The checker compares them exactly with fixture RM
+multiplied by 100 before exposing a result. A discrepancy raises ValueError.
+The financial benchmark reports revenue and margin on fulfilled orders.
+For the solver's separate expected-revenue metric, a deferred order retains
+the same percentage of revenue as the fixture's assumed retention fraction,
+rounded down to whole RM. This is a synthetic assumption. Keep the metrics
+separately labelled.
+
+Optimisation branch (Person 1)
+Run the production solver on data.solver_bridge.solver_snapshot(fixture).
+Keep generated-route examples in solver/ for solver-specific tests. Use
+the data/ seed and event sequence for cross-team acceptance. Coordinate
+any migration of solver.contracts amount units with the dashboard and data
+owners. Changing only a field name or adding a display conversion risks
+scaling an RM amount twice.
+
+Incident-workflow branch (Person 3)
+PlanningTools currently defaults to workflow.demo_planner. At its greedy
+and optimize injection points, build one fixture-format snapshot from the
+confirmed workflow state and the canonical scenario. Bind the result to the
+workflow scenario_id and version, including in what-if scenarios. Carry
+over exact approved trip IDs, current minute, gate/direction, eligibility
+and confirmed resource changes. Supply gross availability plus approvals
+once. Workflow's residual_resources is already net and must not be passed
+as opening stock. Keep the SQLite approval transaction and stale checks.
+Map the verified RM plan into workflow.models.PlanResult with actual status,
+arrival times, skipped IDs and assignment-only new spend. Test approval,
+reopening and isolated simulation with the same canonical fixture.
+
+Dashboard branch (Person 4)
+app.py still constructs a rehearsal snapshot and calls demo_data.demo_plans.
+Use the workflow's actual versioned comparison and approval instead. Select
+load_scenario("main") for the normal demo. Use the shared micro sequence
+above for the RM75/RM53/RM44 test. The multiple examples use different
+trip IDs and clocks. Derive windows, arrivals and hub labels from the chosen
+fixture. Display verified whole RM. Show the added assignment cost and
+cohort total separately. Retain solver status for feasible or timed-out runs.
