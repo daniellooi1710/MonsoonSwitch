@@ -119,21 +119,20 @@ def _remaining_hub(snapshot, hub_id, booked):
     return Hub(usable=True, stock=stock, replenishments=tuple(replenishments))
 
 
-def solver_snapshot(snapshot: dict) -> PlanningSnapshot:
-    """Translate gross fixture resources to the solver's net-resource contract."""
-    orders = {key: _order(snapshot, key, row) for key, row in snapshot["orders"].items()}
-    candidates = eligible_candidates(snapshot)
-    fixed = snapshot.get("fixed_assignments", {})
-    booked = list(snapshot["reservations"].values())
+def check_bookings(snapshot):
+    """Require review if a confirmed outage or changed trip affects a commitment."""
     for booking_id, booking in snapshot["reservations"].items():
         period = unavailable_period(snapshot, booking)
         if period:
             raise ValueError(_outage_review(snapshot, booking_id, booking, period))
-    approvals = []
-    for key, trip_id in fixed.items():
+    for key, trip_id in snapshot.get("fixed_assignments", {}).items():
         row = snapshot["trips"].get(trip_id)
         if row is None:
             raise ValueError(f"Fixed trip {trip_id} is missing for {key}; approval requires review")
+        record = snapshot.get("approval_records", {}).get(key)
+        if record and (record["trip_id"] != trip_id or record["trip"] != row
+                       or record["sku"] != snapshot["orders"][key]["sku"]):
+            raise ValueError(f"Approved trip {trip_id} for {key} is missing or changed")
         period = unavailable_period(snapshot, row)
         status = snapshot.get("history", {}).get(key, {}).get("status")
         if period and not (status == "delivered" and row["end"] <= snapshot["minute"]):
@@ -142,6 +141,18 @@ def solver_snapshot(snapshot: dict) -> PlanningSnapshot:
         if row["order"] != key or issue:
             raise ValueError(f"Fixed trip {trip_id} is ineligible for {key}. "
                              f"Approval requires review ({issue or 'wrong order'})")
+
+
+def solver_snapshot(snapshot: dict) -> PlanningSnapshot:
+    """Translate gross fixture resources to the solver's net-resource contract."""
+    orders = {key: _order(snapshot, key, row) for key, row in snapshot["orders"].items()}
+    candidates = eligible_candidates(snapshot)
+    fixed = snapshot.get("fixed_assignments", {})
+    check_bookings(snapshot)
+    booked = list(snapshot["reservations"].values())
+    approvals = []
+    for key, trip_id in fixed.items():
+        row = snapshot["trips"][trip_id]
         booked.append({**row, "sku": orders[key].sku_quantities})
         approvals.append(scheduled_decision(orders[key], _trip(snapshot, trip_id, row, orders[key])))
     trips = tuple(
@@ -182,10 +193,8 @@ def checked_result(snapshot: dict, policy: PlanningPolicy | str | dict | None = 
     return verified_solver_plan(snapshot, result), result
 
 
-def optimise(snapshot: dict, policy: PlanningPolicy | str | dict | None = None):
-    """Return a checked plan, its objective status and per-order decision evidence."""
+def checked_cp_plan(snapshot, policy):
     plan, result = checked_result(snapshot, policy)
-    explain_arrangements(snapshot, plan, result)
     plan["planning"] = {
         "status": result.status.value, "snapshot_version": result.snapshot_version,
         "stages": [asdict(stage) for stage in result.stages],
@@ -194,4 +203,15 @@ def optimise(snapshot: dict, policy: PlanningPolicy | str | dict | None = None):
         "changed_assignments": result.changed_assignments, "extra_trips": result.extra_trips,
         "limited_order_ids": list(result.limited_order_ids),
     }
+    return plan
+
+
+def optimise(snapshot: dict, policy: PlanningPolicy | str | dict | None = None):
+    """Return a checked plan, its objective status and per-order decision evidence."""
+    plan = checked_cp_plan(snapshot, policy)
+    planning = plan["planning"]
+    explain_arrangements(snapshot, plan,
+                         mandatory_first=any(s["objective"] == "mandatory_misses" for s in planning["stages"]),
+                         fallback_reason="objective_choice" if planning["status"] == "optimal" else "incumbent_choice",
+                         previous_assignments=snapshot.get("original_assignments", {}))
     return plan

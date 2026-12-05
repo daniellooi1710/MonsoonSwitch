@@ -61,23 +61,26 @@ def _reasons(source, trip, others, decision, mandatory_first):
             yield {"code": "lower_loss", "previous_loss_rm": cost, "chosen_loss_rm": decision["cost"]}
 
 
-def explain_arrangements(source, plan, result):
+def explain_arrangements(source, plan, *, mandatory_first, fallback_reason, previous_assignments):
     """Attach source IDs and binding evidence without copying ledger or itinerary values."""
     by_order = defaultdict(dict)
     for key, trip in source["trips"].items():
         by_order[trip["order"]][key] = trip
     bookings = list(_bookings(source, plan))
-    mandatory_first = any(stage.objective == "mandatory_misses" for stage in result.stages)
-    for decision in result.decisions:
-        key = decision.order_id
-        row = plan["orders"][key]
-        previous = source.get("original_assignments", {}).get(key)
+    for key, row in plan["orders"].items():
+        order = source["orders"][key]
+        chosen = source["trips"].get(row["trip_id"])
+        previous = previous_assignments.get(key)
         row["previous_trip_id"] = previous
-        row["mandatory_on_time_miss"] = decision.mandatory_on_time_miss
+        row["mandatory_on_time_miss"] = order["mandatory"] and (chosen is None or chosen["arrive"] > order["sla"])
         row["reasons"] = []
-        if row["trip_id"] is None:
+        if key in source.get("fixed_assignments", {}):
+            row["reasons"].append({"code": "locked_approval", "trip_id": row["trip_id"]})
+            continue
+        if chosen is None:
             options = by_order[key]
         elif previous == row["trip_id"]:
+            row["reasons"].append({"code": "retained_assignment", "trip_id": previous})
             continue
         elif previous is None:
             row["reasons"].append({"code": "new_assignment"})
@@ -88,12 +91,11 @@ def explain_arrangements(source, plan, result):
         else:
             options = {previous: by_order[key][previous]}
         # Trip IDs are unique to their order. Skip only its own selected row.
-        chosen = source["trips"].get(row["trip_id"])
         others = [booking for booking in bookings if booking[1] is not chosen]
         for trip_id, trip in options.items():
             evidence = list(_reasons(source, trip, others, row, mandatory_first))
             if not evidence:
-                evidence = [{"code": "objective_choice" if result.status == "optimal" else "incumbent_choice"}]
+                evidence = [{"code": fallback_reason}]
             row["reasons"].extend({"trip_id": trip_id, **item} for item in evidence)
         if not options:
             row["reasons"].append({"code": "no_candidate"})
