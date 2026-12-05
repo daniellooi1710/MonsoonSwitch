@@ -2,7 +2,6 @@
 
 import json
 import logging
-import os
 from contextlib import ExitStack
 from time import monotonic
 from typing import Literal
@@ -14,6 +13,7 @@ from workflow.models import Policy
 from workflow.planning_tools import PlanningTools
 from workflow.store import WorkflowError
 
+from . import configured_model
 
 LOGGER = logging.getLogger(__name__)
 MAX_TURNS = 9
@@ -118,7 +118,7 @@ def _respond(client: OpenAI, messages: list, deadline: float):
             return None
         try:
             return client.responses.create(
-                model=os.environ.get("OPENAI_MODEL", "gpt-5.4-mini"), instructions=_INSTRUCTIONS,
+                model=configured_model(), instructions=_INSTRUCTIONS,
                 input=messages, tools=tool_schemas(), parallel_tool_calls=False, store=False,
                 include=["reasoning.encrypted_content"], max_output_tokens=2048,
                 timeout=min(MAX_REQUEST_SECONDS, remaining),

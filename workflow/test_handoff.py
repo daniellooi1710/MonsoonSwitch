@@ -236,6 +236,16 @@ def test_extraction_failures_surface_for_manual_entry():
     assert manual_draft(REPORT, _context()).evidence == REPORT
 
 
+def test_named_gate_in_a_report_keeps_its_scope():
+    report = "Lori tak boleh masuk pintu timur Hub A."
+    context = _context(gates_by_hub={"Hub A": ("A-east",)})
+    extracted = _closure_extraction(evidence=report, gate_id="A-east")
+    draft = _parsed(report, context, extracted)
+    assert draft.gate_id == "A-east" and not draft.questions
+    unknown = _parsed(report, context, {**extracted, "gate_id": "pintu utara"})
+    assert unknown.gate_id == "pintu utara" and any("known gate" in question for question in unknown.questions)
+
+
 def test_explicit_english_reopening_and_forecast_are_distinct(workflow):
     closed = workflow.confirm_event(sample_closure_draft())
     report = "Inbound access to Hub A has been restored."
