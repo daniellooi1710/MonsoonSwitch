@@ -7,8 +7,10 @@ from pydantic import ValidationError
 
 from agent import IncidentDraft
 from dashboard.day import day_clock, day_editor
-from dashboard.session import DispatchSession
-from dashboard.views import board, clock, depot_panel, finance_panel, forecasts, money, orders_panel, preview_panel
+from dashboard.flood import flood_response, preview_deliveries
+from dashboard.operations import masthead, operations_style
+from dashboard.session import DispatchSession, GUARANTEED_ORDER, MISSED_SLOT_FEE_RM
+from dashboard.views import board, clock, depot_panel, finance_panel, forecast_review, forecasts, money, orders_panel, preview_panel
 from workflow import CustomerConsent, Replenishment, TruckDelay, WorkflowError
 
 
@@ -79,6 +81,29 @@ def change_editor(run, review):
         st.rerun()
 
 
+def comparison_examples(run, review):
+    if run.dataset == "smoke":
+        order = next(o for o in review.snapshot.orders if o.order_id == "O05")
+        label = "O05 requests delivery from 11:00"
+        change = CustomerConsent(order_id=order.order_id, receiving_start_minute=660,
+                                 receiving_end_minute=order.receiving_end_minute, late_allowed=order.late_allowed)
+    else:
+        label = "Flood closes Depot A at 08:20"
+        change = IncidentDraft(hub_id="A", event_type="restriction", access_direction="both",
+                               effective_minute=500, reported_minute=500, evidence=label)
+    examples = [(label, change)]
+    if run.dataset == "main":
+        west_gate = "Flood closes the west gate at Depot B at 08:20"
+        examples.append((west_gate, IncidentDraft(
+            hub_id="B", gate_id="B-west", event_type="restriction", access_direction="both",
+            effective_minute=500, reported_minute=500, evidence=west_gate,
+        )))
+    for label, change in examples:
+        if st.button(f"Preview comparison · {label}"):
+            run.preview_change(change, label, review.snapshot.version)
+            st.rerun()
+
+
 def set_position(index):
     st.session_state.position = index
     st.session_state.playing = False
@@ -119,6 +144,8 @@ def playback(history):
 def switch_dataset():
     set_position(None)
     st.session_state.day_history_minute = None
+    st.session_state.pop("workspace", None)
+    st.session_state.pop("preview_return", None)
 
 
 def main():
@@ -127,24 +154,44 @@ def main():
     state.setdefault("runs", {})
     state.setdefault("position", None)
     state.setdefault("playing", False)
-    dataset = st.sidebar.selectbox("Dataset", ("micro", "smoke", "main", "dispatch_day"), key="dataset", on_change=switch_dataset)
-    if dataset not in state.runs:
-        state.runs[dataset] = DispatchSession(dataset)
-    run = state.runs[dataset]
+    workspace_nav = st.sidebar.container()
+    with st.sidebar.expander("Scenario settings"):
+        dataset = st.selectbox("Dataset", ("dispatch_day", "micro", "smoke", "main"), key="dataset", on_change=switch_dataset)
+        guaranteed = dataset in GUARANTEED_ORDER and st.checkbox(
+            "Guaranteed delivery slot", key=f"guarantee_{dataset}", on_change=switch_dataset,
+            help=f"Separate demo run with an additional simulated RM{MISSED_SLOT_FEE_RM} fee if the specified order is unassigned.",
+        )
+    run_key = f"{dataset}-guaranteed" if guaranteed else dataset
+    if run_key not in state.runs:
+        state.runs[run_key] = DispatchSession(dataset, guaranteed_slot=guaranteed)
+    run = state.runs[run_key]
     if st.sidebar.button("Reset this scenario"):
         run.store.close()
-        del state.runs[dataset]
+        del state.runs[run_key]
         switch_dataset()
         st.rerun()
 
-    st.title("Monsoon Switch")
+    day = dataset == "dispatch_day"
+    if day:
+        operations_style()
+    else:
+        st.title("Monsoon Switch")
+    if guaranteed:
+        st.info(f"Simulated contract · An unassigned {GUARANTEED_ORDER[dataset]} incurs an extra RM{MISSED_SLOT_FEE_RM} missed-slot fee.")
     if run.preview:
-        st.caption(f"{dataset} · What-if · Malaysia time")
-        preview_panel(run)
+        destination = state.setdefault("preview_return", state.get("workspace", "Flood response" if day else "Change inputs"))
+        if day:
+            masthead(run.preview.snapshot, "What-if")
+        if day and destination == "Flood response":
+            preview_deliveries(run)
+        else:
+            if not day:
+                st.caption(f"{dataset} · What-if · Malaysia time")
+            preview_panel(run)
         discard, confirm = st.columns(2)
         if discard.button("Discard preview"):
             run.preview = None
-            state.workspace = "Change inputs"
+            state.workspace = state.pop("preview_return")
             st.rerun()
         current = run.store.current_snapshot()
         stale = current.version != run.preview.base_version
@@ -152,7 +199,8 @@ def main():
             st.warning("The live version changed. Discard this preview and review the latest checkpoint.")
         if confirm.button("Confirm change", disabled=stale):
             run.confirm_preview()
-            state.workspace = "Change inputs"
+            state.workspace = "Flood response" if day else destination
+            state.pop("preview_return", None)
             st.rerun()
         return
 
@@ -165,35 +213,53 @@ def main():
             set_position(None)
             st.rerun()
 
-    day = dataset == "dispatch_day"
     review = day_clock(run) if day else playback(run.history)
     snap = review.snapshot
     live = snap.view == "live" if day else state.position is None
-    st.caption(f"{dataset} · {'Live' if live else 'Historical'} · {clock(snap.current_minute)} MYT · "
-               f"minute {snap.current_minute} · version {snap.version} · {len(snap.orders)} orders")
-    st.subheader("Recovery plans")
-    forecasts(review.plans)
-    plan = review.plans.optimized
+    if day:
+        masthead(snap, "Live" if live else "Historical")
+    else:
+        st.caption(f"{dataset} · {'Live' if live else 'Historical'} · {clock(snap.current_minute)} MYT · "
+                   f"minute {snap.current_minute} · version {snap.version} · {len(snap.orders)} orders")
+    sections = ("Dispatch board", "Orders", "Depots", "Finance", "Change inputs")
+    if day:
+        section = workspace_nav.radio("Workspace", ("Flood response", *sections), key="workspace")
+        if section == "Flood response":
+            flood_response(run, review, live=live, stale=stale)
+            return
+    comparison = forecast_review(run.history, review)
+    if comparison is not review:
+        st.subheader("Forecasts at approval")
+        st.caption(f"CP-SAT was approved. Both projected losses below come from the plans compared at version {comparison.snapshot.version}.")
+    else:
+        st.subheader("Recovery plans")
+    forecasts(comparison.plans, run.source_for(comparison.snapshot) if not day else None)
+    if not day and comparison is review and snap.fixed_approvals:
+        st.caption(f"Both planners carry forward {len(snap.fixed_approvals)} approved assignments.")
+    if not day and live and not stale and review is run.history[0]:
+        comparison_examples(run, review)
+    plan = comparison.plans.optimized
     if plan:
         st.caption(f"CP-SAT new assignments · {money(plan.totals.new_assignment_cost_rm)}")
-    checked = not review.plans.errors and plan is not None and review.plans.greedy is not None
+    candidate = review.plans.optimized
+    checked = not review.plans.errors and candidate is not None and review.plans.greedy is not None
     closed = day and all(s["status"] in ("delivered", "cancelled") for s in snap.order_states.values())
-    if st.button("Approve CP-SAT plan", key=f"approve_{plan.plan_id if plan else 'none'}",
+    if st.button("Approve CP-SAT plan", key=f"approve_{candidate.plan_id if candidate else 'none'}",
                  disabled=closed or not (live and checked and not stale and review.label != "Approved CP-SAT plan")):
-        run.approve(review, plan)
+        run.approve(review, candidate)
         st.rerun()
 
-    section = st.radio("Workspace", ("Dispatch board", "Orders", "Depots", "Finance", "Change inputs"),
-                       horizontal=True, key="workspace")
+    if not day:
+        section = st.radio("Workspace", sections, horizontal=True, key="workspace")
     if section in ("Dispatch board", "Finance", "Orders"):
         strategy = st.radio("Inspect plan", ("CP-SAT", "Greedy"), horizontal=True)
-        selected = plan if strategy == "CP-SAT" else review.plans.greedy
+        selected = plan if strategy == "CP-SAT" else comparison.plans.greedy
         if section == "Dispatch board":
-            board(run, review, selected)
+            board(run, review if strategy == "CP-SAT" else comparison, selected)
         elif section == "Finance":
-            finance_panel(run, review, selected)
+            finance_panel(run, comparison, selected)
         else:
-            orders_panel(run, review, selected)
+            orders_panel(run, review, selected, comparison.blockers)
     elif section == "Depots":
         depot_panel(run, review)
     elif live and not stale:

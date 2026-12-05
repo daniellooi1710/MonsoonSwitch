@@ -23,8 +23,65 @@ def section(ui, label):
     ui.radio(key="workspace").set_value(label).run()
 
 
+@pytest.mark.parametrize(("dataset", "guaranteed", "example", "losses", "orders"), [
+    ("micro", False, "Flood closes Depot A at 08:20", ("RM75", "RM53"), ("F", "U")),
+    ("micro", True, "Flood closes Depot A at 08:20", ("RM375", "RM53"), ("F", "U")),
+    ("smoke", False, "O05 requests delivery from 11:00", ("RM448", "RM415"), ("O04", "O05")),
+    ("smoke", True, "O05 requests delivery from 11:00", ("RM748", "RM415"), ("O04", "O05")),
+    ("main", False, "Flood closes Depot A at 08:20", ("RM5,191", "RM5,174"), ("O30", "O31")),
+    ("main", False, "Flood closes the west gate at Depot B at 08:20", ("RM2,654", "RM2,319"),
+     ("O00", "O01", "O02", "O28", "O30", "O31")),
+])
+def test_compare_planners_on_same_snapshot(dataset, guaranteed, example, losses, orders):
+    ui = app()
+    ui.selectbox(key="dataset").select(dataset).run()
+    assert any("same assignments" in caption.value for caption in ui.caption)
+    standard = ui.session_state.runs[dataset]
+    standard_opening = standard.store.current_snapshot()
+    if guaranteed:
+        widget(ui.checkbox, "Guaranteed delivery slot").check().run()
+    run = ui.session_state.runs[f"{dataset}-guaranteed"] if guaranteed else standard
+    opening = run.store.current_snapshot()
+    click(ui, f"Preview comparison · {example}")
+    assert run.store.current_snapshot() == opening
+    assert tuple(m.value for m in ui.metric) == losses
+    compared = ui.table[0].value.set_index("Order")
+    assert set(compared.index) == set(orders)
+    click(ui, "Confirm change")
+    assert ui.table[0].value.set_index("Order").equals(compared)
+    click(ui, "Approve CP-SAT plan")
+    assert widget(ui.button, "Approve CP-SAT plan").disabled
+    assert tuple(m.value for m in ui.metric) == losses
+    gap = int(losses[0][2:].replace(",", "")) - int(losses[1][2:].replace(",", ""))
+    assert any(f"CP-SAT projects RM{gap:,} less loss" in item.value for item in ui.markdown)
+    assert ui.table[0].value.set_index("Order").equals(compared)
+    section(ui, "Dispatch board")
+    for strategy in ("Greedy", "CP-SAT"):
+        widget(ui.radio, "Inspect plan").set_value(strategy).run()
+        board = ui.dataframe[0].value.set_index("Order / booking")
+        for order in orders:
+            trip = compared.loc[order, f"{strategy} trip"]
+            if trip == "Unassigned":
+                assert board.loc[order, "Status"] == "Unassigned"
+            else:
+                assert board.loc[order, "Truck"] == run.source["trips"][trip]["truck"]
+                assert board.loc[order, "Depot"] == run.source["trips"][trip]["hub"]
+                assert board.loc[order, "Status"] == ("Approved" if strategy == "CP-SAT" else "Proposed")
+    section(ui, "Finance")
+    for strategy, loss in zip(("Greedy", "CP-SAT"), losses):
+        widget(ui.radio, "Inspect plan").set_value(strategy).run()
+        amounts = ui.dataframe[0].value["loss"].str.replace(r"RM|,", "", regex=True).astype(int)
+        assert f"RM{amounts.sum():,}" == loss
+    if guaranteed:
+        assert gap > 200
+        widget(ui.checkbox, "Guaranteed delivery slot").uncheck().run()
+        assert standard.store.current_snapshot() == standard_opening
+        assert any(button.label.startswith("Preview comparison") for button in ui.button)
+
+
 def test_checked_micro_rehearsal_and_playback():
     ui = app()
+    ui.selectbox(key="dataset").select("micro").run()
     run = ui.session_state.runs["micro"]
     opening = run.store.current_snapshot()
     section(ui, "Change inputs")
@@ -52,6 +109,8 @@ def test_checked_micro_rehearsal_and_playback():
     assert final.current_minute == 635
     assert {n.order_id for n in run.history[-1].notices} == {"L"}
 
+    widget(ui.selectbox, "Seek to checkpoint").select_index(2).run()
+    assert [m.value for m in ui.metric] == ["RM75", "RM53"]
     widget(ui.selectbox, "Seek to checkpoint").select_index(1).run()
     assert widget(ui.button, "Approve CP-SAT plan").disabled
     assert ui.metric[1].value == "RM53"
@@ -63,6 +122,51 @@ def test_checked_micro_rehearsal_and_playback():
     assert run.store.current_snapshot() == final
     click(ui, "Reset this scenario")
     assert ui.session_state.runs["micro"].store.current_snapshot().fixed_approvals == ()
+
+
+def test_flood_walkthrough_from_first_report_to_realised_outcomes():
+    ui = app()
+    run = ui.session_state.runs["dispatch_day"]
+    assert ui.radio(key="workspace").value == "Flood response"
+    assert run.history[-1].snapshot.current_minute == 500
+    assert any("Floodwater" in item.value for item in ui.info)
+    assert {"Fleet schedule", "Customer deliveries", "Depot capacity", "Recent activity"} <= {
+        item.value for item in ui.subheader
+    }
+    assert widget(ui.metric, "Orders delivered").value == "0 / 3"
+    click(ui, "Preview flood impact")
+    impact = ui.table[0].value.set_index("Delivery")
+    assert impact.loc["Restaurant · MEAL", "If confirmed"] == "No trip assigned"
+    assert impact.loc["Restaurant · MEAL", "Current plan"] != "No trip assigned"
+    click(ui, "Discard preview")
+    assert run.store.current_snapshot().bay_open["A2"]
+    click(ui, "Explore dispatcher changes")
+    assert widget(ui.selectbox, "Change type").value == "Customer window"
+    section(ui, "Flood response")
+    click(ui, "Preview flood impact")
+    click(ui, "Confirm change")
+    assert not run.store.current_snapshot().bay_open["A2"]
+
+    for _ in range(35):
+        actions = {b.label for b in ui.button}
+        if "Preview reported change" in actions:
+            click(ui, "Preview reported change")
+            click(ui, "Confirm change")
+        elif "Approve recovery plan" in actions:
+            click(ui, "Approve recovery plan")
+            if run.history[-1].snapshot.current_minute == 518:
+                assert widget(ui.metric, "Earned so far").value == "RM0"
+                assert ui.table[0].value.set_index("Delivery").loc["Supermarket · SUP", "Current status"] == "Approved"
+        else:
+            forward = next((a for a in actions if a.startswith("Continue to ")), None)
+            if forward is None:
+                break
+            click(ui, forward)
+    assert run.history[-1].snapshot.current_minute == 700
+    assert widget(ui.metric, "Earned so far").value == "RM1,032"
+    assert widget(ui.metric, "Contribution so far").value == "RM254"
+    assert widget(ui.metric, "Orders delivered").value == "3 / 4"
+    assert ui.table[0].value.set_index("Delivery").loc["Restaurant · MEAL", "Current status"] == "Cancelled"
 
 
 @pytest.mark.parametrize(("name", "count", "loss"), [("smoke", 10, "RM381"), ("main", 36, "RM1,398")])
@@ -86,6 +190,7 @@ def test_shared_datasets_and_drill_down(name, count, loss):
 
 def test_edits_and_approval_guards(monkeypatch):
     ui = app()
+    ui.selectbox(key="dataset").select("micro").run()
     run = ui.session_state.runs["micro"]
     section(ui, "Change inputs")
     for label in ("Customer window", "Vehicle delay", "Stock receipt"):
@@ -140,7 +245,7 @@ def test_loading_rate_preview_shows_retimed_trip_before_confirmation():
 
 def test_board_flags_a_delivered_orders_truck_until_its_return():
     ui = app()
-    ui.selectbox(key="dataset").select("dispatch_day").run()
+    section(ui, "Dispatch board")
     click(ui, "Approve CP-SAT plan")
     trip = ui.session_state.runs["dispatch_day"].store.current_snapshot().order_states["SUP"]["trip"]
     widget(ui.number_input, "Minute of day").set_value(trip["service_end"] + 1).run()
@@ -153,8 +258,9 @@ def test_board_flags_a_delivered_orders_truck_until_its_return():
     assert not ui.exception
     assert any("Dispatcher review required for SUP" in e.value for e in ui.error)
     widget(ui.button, "Confirm change").click().run()
-    assert not ui.exception and widget(ui.button, "Approve CP-SAT plan").disabled
+    assert not ui.exception
     section(ui, "Dispatch board")
+    assert widget(ui.button, "Approve CP-SAT plan").disabled
     board = ui.dataframe[0].value.set_index("Order / booking")
     assert board.loc["SUP", "Status"] == "Delivered"
     assert board.loc["SUP", "Trip alert"] == f"truck {trip['truck']} unavailable until 600."
@@ -165,7 +271,7 @@ def test_board_flags_a_delivered_orders_truck_until_its_return():
 
 def test_dispatch_day_dashboard_rehearsal_through_close():
     ui = app()
-    ui.selectbox(key="dataset").select("dispatch_day").run()
+    section(ui, "Dispatch board")
 
     def advance(minute):
         widget(ui.number_input, "Minute of day").set_value(minute).run()
@@ -181,12 +287,12 @@ def test_dispatch_day_dashboard_rehearsal_through_close():
             click(ui, "Discard preview")
             click(ui, "Preview change")
         click(ui, "Confirm change")
+        section(ui, "Dispatch board")
 
     assert ui.metric[1].value == "RM100"
     board = ui.dataframe[0].value
     assert set(board["Order / booking"]) == {"SUP", "MEAL", "G1"}
     assert ui.dataframe[1].value.iloc[0]["Order / booking"] == "LOCK"
-    click(ui, "Next event")  # 500, A2 closure
     report("close-a2")
     assert ui.metric[1].value == "RM176"
     advance(515)

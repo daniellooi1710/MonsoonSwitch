@@ -1,0 +1,40 @@
+.ms-mast {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.3rem 1.7rem;
+    border-left: 5px solid #68dcaf;
+    border-radius: 12px;
+    background: linear-gradient(110deg, #102e35, #12434a 68%, #176559);
+    color: #fff;
+}
+.ms-mast p, .ms-mast h1 { margin: 0; padding: 0; color: inherit; }
+.ms-mast p { font-size: .77rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: #bbecdd; }
+.ms-mast h1 { font-size: clamp(1.7rem, 3vw, 2.65rem); line-height: 1.25; letter-spacing: -.035em; }
+.ms-mast span { font-size: .87rem; color: #daeeea; }
+.ms-clock { text-align: right; white-space: nowrap; }
+.ms-clock b { display: block; font-size: 1.65rem; font-variant-numeric: tabular-nums; }
+.ms-clock small { font-size: .7rem; color: #bbecdd; }
+.st-key-operations_scorecard [data-testid="stMetric"] { border-top: 3px solid #3c8376; }
+.st-key-operations_scorecard [data-testid="stMetricValue"] { font-variant-numeric: tabular-nums; }
+.st-key-operations_incident { border-top: 3px solid #c5793b !important; }
+.st-key-operations_incident button[kind="primary"] { background: #126453; border-color: #126453; color: white; }
+.st-key-operations_incident button[kind="primary"]:hover { background: #0e5144; border-color: #0e5144; }
+.st-key-operations_schedule { border-top: 3px solid #397bc6 !important; }
+.ms-depot { display: grid; gap: .4rem; border-top: 1px solid #86978f55; padding-top: .65rem; }
+.ms-depot small, .ms-feed small { font-size: .8rem; opacity: .8; }
+.ms-bay { display: inline-block; margin: 0 .3rem .2rem 0; border-radius: 5px; padding: .15rem .45rem; font-size: .8rem; font-weight: 600; }
+.ms-bay.open { background: #daf1e7; color: #145540; }
+.ms-bay.closed { background: #ffebcf; color: #783c08; }
+.ms-feed { list-style: none; margin: 0; padding: 0; }
+.ms-feed li { display: flex; gap: .8rem; padding: .55rem 0; margin: 0; border-top: 1px solid #86978f55; }
+.ms-feed time { font-size: .8rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ms-feed small { display: block; }
+[data-testid="stMainBlockContainer"] { padding: 3.75rem clamp(1rem, 3vw, 3.5rem) 4rem; max-width: 1640px; }
+[data-testid="stSidebar"] [role="radiogroup"] label { width: 100%; padding: .24rem .5rem; border-left: 3px solid transparent; border-radius: 4px; }
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) { border-color: #197760; background: #4da78922; }
+@media(max-width: 650px) {
+    .ms-mast { padding: 1rem; flex-wrap: wrap; }
+    .ms-clock { text-align: left; }
+}

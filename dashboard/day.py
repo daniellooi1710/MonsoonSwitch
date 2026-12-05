@@ -21,8 +21,7 @@ def day_clock(run):
         else:
             state.day_history_minute = min(target, live.current_minute)
 
-    with st.sidebar:
-        st.subheader("Dispatch clock")
+    with st.sidebar.expander("Dispatch clock"):
         target = st.number_input("Minute of day", run.source["initial_minute"], 1439, minute,
                                  key=f"day_target_{live.version}_{minute}")
         st.caption(f"{clock(target)} MYT")

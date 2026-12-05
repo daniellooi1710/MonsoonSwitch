@@ -5,6 +5,7 @@ import streamlit as st
 from data.finance import execution_ledger, order_ledger
 from workflow.day_events import DaySnapshot
 from workflow.models import Replenishment
+from workflow.planning_tools import diff_plans
 
 
 def clock(minute):
@@ -19,7 +20,19 @@ def plan_choices(plan):
     return {a.order_id: a.trip_id for a in plan.assignments} if plan else {}
 
 
-def forecasts(pair):
+def forecast_review(history, checkpoint):
+    """Show the pair considered at a reference-scenario approval, including in playback."""
+    if checkpoint.label == "Approved CP-SAT plan" and not isinstance(checkpoint.snapshot, DaySnapshot):
+        # Approval advances the workflow exactly one version. The prior review holds
+        # both checked plans before dispatch reserved the chosen trips.
+        for review in reversed(history):
+            if (review.snapshot.scenario_id == checkpoint.snapshot.scenario_id
+                    and review.snapshot.version == checkpoint.snapshot.version - 1):
+                return review
+    return checkpoint
+
+
+def forecasts(pair, source=None):
     for col, (label, plan) in zip(st.columns(2), [("Greedy", pair.greedy), ("CP-SAT", pair.optimized)]):
         if plan:
             col.metric(f"{label} projected loss", money(plan.totals.total_cost_rm))
@@ -29,6 +42,28 @@ def forecasts(pair):
             col.warning(f"{label} plan unavailable")
     for planner, error in pair.errors.items():
         st.error(f"{planner}: {error}")
+    if source is None or pair.errors or not (pair.greedy and pair.optimized):
+        return
+    change = diff_plans(pair.greedy, pair.optimized).total_cost_change_rm
+    if change:
+        lower = "CP-SAT" if change < 0 else "Greedy"
+        st.write(f"{lower} projects {money(abs(change))} less loss for these orders.")
+    greedy, optimized = plan_choices(pair.greedy), plan_choices(pair.optimized)
+    differences = []
+    for key, order in source["orders"].items():
+        first, second = greedy.get(key), optimized.get(key)
+        if first == second:
+            continue
+        differences.append({
+            "Order": key, "Greedy trip": first or "Unassigned", "CP-SAT trip": second or "Unassigned",
+            "Greedy loss": money(order_ledger(order, source["trips"].get(first))["loss"]),
+            "CP-SAT loss": money(order_ledger(order, source["trips"].get(second))["loss"]),
+        })
+    if differences:
+        st.write("Orders assigned differently on this snapshot")
+        st.table(differences)
+    else:
+        st.caption(f"Both planners selected the same assignments for all {len(source['orders'])} orders.")
 
 
 def preview_panel(run):
@@ -36,7 +71,7 @@ def preview_panel(run):
     st.subheader(f"What-if · {preview.label}")
     st.caption(f"Based on live version {preview.base_version}. Both forecasts use the edited inputs.")
     st.json(preview.change.model_dump(exclude_none=True), expanded=False)
-    forecasts(preview.plans)
+    forecasts(preview.plans, run.source_for(preview.snapshot) if run.dataset != "dispatch_day" else None)
     old = run.history[-1].plans.optimized
     new = preview.plans.optimized
     if old and new:
@@ -63,6 +98,7 @@ def preview_panel(run):
                         lines.append({"Order": key, "Projected line": name.replace("_", " "),
                                       "Before": money(old_lines[name]), "After": money(amount)})
         if rows:
+            st.write("CP-SAT changes from the current plan to this preview")
             st.dataframe(rows, hide_index=True)
             if lines:
                 with st.expander("Changed forecast lines"):
@@ -133,7 +169,7 @@ def board(run, review, plan):
                      hide_index=True)
 
 
-def orders_panel(run, review, plan):
+def orders_panel(run, review, plan, blockers):
     source = run.source_for(review.snapshot)
     orders = {o.order_id: o for o in review.snapshot.orders}
     query = st.text_input("Find order or customer", key="order_search").strip().casefold()
@@ -156,11 +192,11 @@ def orders_panel(run, review, plan):
     if terms := inputs.get("finance"):
         st.caption(f"Unserved outcome: {terms['unscheduled_outcome']} · Missed fee {money(terms['missed_penalty'])} · "
                    f"Late fee {money(inputs.get('late_cost', 0))}")
-    if plan and (plan.plan_id, key) in review.blockers:
+    if plan and (plan.plan_id, key) in blockers:
         st.write("Candidate constraints for this plan")
         st.dataframe([{"Trip": t["trip_id"], "Candidate loss": money(t["cost_rm"]),
                        "Constraint": ", ".join(t["reasons"]) or "Eligible alternative"}
-                      for t in review.blockers[plan.plan_id, key]], hide_index=True)
+                      for t in blockers[plan.plan_id, key]], hide_index=True)
     if plan:
         st.write("Projected order ledger")
         ledger = order_ledger(inputs, source["trips"].get(plan_choices(plan).get(key)))
