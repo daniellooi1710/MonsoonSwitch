@@ -47,3 +47,56 @@ def order_ledger(order: dict, trip: dict | None) -> dict[str, str | int]:
         "fulfilled_revenue": revenue if trip is not None else 0,
         "fulfilled_margin": margin if trip is not None else 0,
     }
+
+
+def execution_ledger(snapshot: dict) -> dict:
+    """Value confirmed order states once per released order, as of this snapshot.
+
+    Actual trip charges accrue at dispatch. Revenue, goods cost and late fees
+    accrue on service completion. Cancellation recognises the missed fee.
+    """
+    rows, totals, counts = {}, {}, {}
+    for key, order in snapshot["orders"].items():
+        if order["release_minute"] > snapshot["minute"]:
+            raise ValueError(f"Unreleased order {key}")
+        record = snapshot["history"].get(key, {})
+        status = record.get("status", "pending")
+        if record.get("minute") is not None and record["minute"] > snapshot["minute"]:
+            raise ValueError(f"Future execution record for {key}")
+        finance = order["finance"]
+        revenue = cogs = fee = charges = foregone = 0
+        service = None
+        if status in ("in_transit", "servicing", "delivered"):
+            trip_id = record["trip_id"]
+            trip = snapshot["trips"][trip_id]
+            if trip["order"] != key or trip_id != snapshot["fixed_assignments"].get(key):
+                raise ValueError(f"Execution does not match the approved trip for {key}")
+            if snapshot["minute"] < trip["depart"]:
+                raise ValueError(f"Premature dispatch for {key}")
+            charges = sum(integer_rm(cost) for cost in trip["incremental_costs"].values())
+            if status == "delivered":
+                if record["minute"] < trip["service_end"]:
+                    raise ValueError(f"Premature delivery for {key}")
+                service = trip["arrive"]
+                status = "late" if service > order["sla"] else "on_time"
+                revenue = integer_rm(finance["gross_revenue"])
+                cogs = integer_rm(finance["avoidable_cogs"])
+                fee = integer_rm(order["late_cost"]) if status == "late" else 0
+        elif status == "cancelled":
+            foregone = integer_rm(finance["gross_revenue"]) - integer_rm(finance["avoidable_cogs"])
+            fee = integer_rm(finance["missed_penalty"])
+            charges = integer_rm(record.get("incurred_trip_rm", 0))
+        elif status not in ("pending", "approved", "loading", "deferred"):
+            raise ValueError(f"Unknown execution status for {key}: {status}")
+        amounts = {
+            "earned_revenue": revenue, "avoidable_cost": cogs, "gross_margin": revenue - cogs,
+            "trip_charges": charges, "actual_penalty": fee, "foregone_margin": foregone,
+            "order_contribution": revenue - cogs - charges - fee,
+        }
+        rows[key] = {"status": status, "service_minute": service, **amounts}
+        counts[status] = counts.get(status, 0) + 1
+        for field, amount in amounts.items():
+            totals[field] = totals.get(field, 0) + amount
+    totals["committed_cost"] = committed_cost_rm(snapshot)
+    return {"orders": rows, "totals": totals, "counts": counts,
+            "external_commitments": {k: r["cost"] for k, r in snapshot["reservations"].items()}}
