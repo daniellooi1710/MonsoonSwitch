@@ -51,6 +51,18 @@ In the full closure B0 can take one 855 appointment. Greedy selects O30, arrivin
 - **Remaining forecast** subtracts earned-to-date amounts from projected close, order by order. Already incurred trip charges cannot be posted a second time. A deferred order can retain a forecast at the closing checkpoint. Its temporary margin at risk is separate from realised foregone margin.
 - **Change from opening** subtracts each pinned opening row's projected close from the current projected close. Pass the same opening report to both strategies. The function is read-only and may be called repeatedly on the same version.
 
+### Reference lifecycle replay
+
+These numbers use confirmed fixture records for the 16 CP-SAT selections after closure, preserve those approvals, and accept seven more upon verified reopening. Test records exercise the finance interface independently of the live workflow. Each triple below gives revenue / contribution / loss in RM.
+
+| Minute | Earned or recognised so far | Remaining forecast | Projected close | Change in projected close from 08:00 |
+| ---: | ---: | ---: | ---: | ---: |
+| 502 | 0 / 0 / 0 | 10,637 / 4,898 / 5,174 | 10,637 / 4,898 / 5,174 | −13,796 / −7,324 / +3,776 |
+| 735 | 5,856 / 2,804 / 1,943 | 9,909 / 4,715 / 1,583 | 15,765 / 7,519 / 3,526 | −8,668 / −4,703 / +2,128 |
+| 940 | 15,765 / 7,672 / 2,512 | 0 / −153 / 1,014 | 15,765 / 7,519 / 3,526 | −8,668 / −4,703 / +2,128 |
+
+At close, cancelled orders account for RM1,513 in realised foregone margin. The deferred orders still have RM861 of margin at risk and RM153 of prospective fees and admin. The RM1,014 remaining loss forecast is outstanding exposure.
+
 Smallest acceptance command from the repository root:
 
 ```powershell
