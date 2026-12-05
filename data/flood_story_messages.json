@@ -1,0 +1,26 @@
+[
+  {
+    "id": "A-DRIVER-0820", "source": "driver radio", "kind": "question",
+    "reported_minute": 500, "effective_minute": 500, "hub": "A", "gates": ["A-east"],
+    "access": null,
+    "text": "Air banjir dah naik di pintu timur Depot A. Lori saya tak lepas. Pintu barat masih boleh lalu ke?"
+  },
+  {
+    "id": "A-DEPOT-0822", "source": "Depot A supervisor", "kind": "confirmation",
+    "reported_minute": 502, "effective_minute": 500, "hub": "A", "gates": ["A-east", "A-west"],
+    "access": "closed",
+    "text": "Disahkan sejak 08:20, kedua-dua pintu timur dan barat Depot A ditutup akibat banjir. Lori tak boleh masuk atau keluar."
+  },
+  {
+    "id": "A-DEPOT-0900", "source": "Depot A supervisor", "kind": "estimate",
+    "reported_minute": 540, "effective_minute": 720, "hub": "A", "gates": ["A-east", "A-west"],
+    "access": "open",
+    "text": "Air mula surut. Kami jangka kedua-dua pintu boleh dibuka sekitar tengah hari, tetapi belum disahkan."
+  },
+  {
+    "id": "A-DEPOT-1215", "source": "Depot A supervisor", "kind": "confirmation",
+    "reported_minute": 735, "effective_minute": 735, "hub": "A", "gates": ["A-east", "A-west"],
+    "access": "open",
+    "text": "Pemeriksaan selesai pada 12:15. Kedua-dua pintu Depot A sudah dibuka. Lori boleh masuk dan keluar sekarang."
+  }
+]
