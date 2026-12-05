@@ -31,6 +31,16 @@ class Review:
     blockers: dict[tuple[str, str], list]
     notices: tuple = ()
 
+    @property
+    def recommendation(self):
+        greedy, optimized = self.plans.greedy, self.plans.optimized
+        if self.plans.errors or not greedy or not optimized:
+            return None
+        # Keep the Manual walkthrough's CP-SAT preference for a policy tie.
+        def score(plan):
+            return plan.totals.mandatory_misses, plan.totals.total_cost_rm
+        return min((optimized, greedy), key=score)
+
 
 @dataclass
 class Preview:
@@ -98,10 +108,9 @@ class DispatchSession:
         self.record(preview.label)
 
     def approve(self, review, plan):
-        pair = review.plans
-        if (self.preview or review is not self.history[-1] or pair.errors or not pair.greedy
-                or not pair.optimized or plan != pair.optimized):
+        if self.preview or review is not self.history[-1] or plan is None or plan != review.recommendation:
             raise WorkflowError("Approval requires a current, checked comparison.")
         approved = self.store.approve_plan(plan, review.snapshot.version)
         notices = () if isinstance(approved, DaySnapshot) else self.store.draft_updates(plan.plan_id)
-        self.record("Approved CP-SAT plan", notices, approved)
+        strategy = "CP-SAT" if plan.strategy == "cp_sat" else "Greedy"
+        self.record(f"Approved {strategy} plan", notices, approved)

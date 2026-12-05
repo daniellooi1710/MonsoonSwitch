@@ -21,6 +21,6 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m pytest
 ```
 
-Open the local URL Streamlit prints. The rehearsal runs without an API key. The future live agent will read the variables listed in `.env.example`.
+Open the local URL Streamlit prints. **Story demo** plays the 36-order Selangor flood day from 08:00 to close in about three minutes. **Manual workspace** opens the interactive dispatcher rehearsal. Both modes run offline. Set the API variables listed in `.env.example` in the launching environment to enable live incident interpretation and investigation.
 
 See the [project brief](PROJECT_BRIEF.md), [architecture](docs/architecture.md), [demo script](docs/demo.md) and [current limitations](docs/limitations.md).

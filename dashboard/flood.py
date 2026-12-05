@@ -141,18 +141,19 @@ def dispatch_actions(run, review):
             stops.update((trip["depart"], trip["service_end"]))
     target = min((t for t in stops if t > minute), default=None)
     approval_times = {e["reported_minute"] for e in run.script if e["kind"] == "approval"}
-    has_proposals = plans.optimized and any(not snap.order_states[a.order_id]["trip_id"]
-                                            for a in plans.optimized.assignments)
+    candidate = review.recommendation
+    has_proposals = candidate and any(not snap.order_states[a.order_id]["trip_id"] for a in candidate.assignments)
     if minute in approval_times and has_proposals:
         st.subheader("Approve the recovery plan")
-        st.write("Approval reserves the proposed trucks and bays. Advance the clock to see departures, "
+        name = "CP-SAT" if candidate.strategy == "cp_sat" else "Greedy"
+        st.write(f"Approval reserves the checked {name} plan's trucks and bays. Advance the clock to see departures, "
                  "completed deliveries and any orders that miss their window.")
         if st.button("Approve recovery plan", type="primary", disabled=bool(plans.errors) or plans.greedy is None,
-                     key=f"flood_approve_{plans.optimized.plan_id}"):
-            run.approve(review, plans.optimized)
+                     key=f"flood_approve_{candidate.plan_id}"):
+            run.approve(review, candidate)
             st.rerun()
     elif target is not None:
-        if review.label == "Approved CP-SAT plan":
+        if review.label.startswith("Approved "):
             st.success("Plan approved. Follow the assigned deliveries as the clock advances.")
         if st.button(f"Continue to {clock(target)}", type="primary"):
             run.record("Clock advanced", snapshot=run.store.advance_to(target))

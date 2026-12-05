@@ -90,11 +90,15 @@ def fleet_schedule(review):
             add_trip(order, source["trips"][proposed[order]], "Proposed")
 
     st.subheader("Fleet schedule")
+    fleet_chart(source, snap.current_minute, rows)
+
+
+def fleet_chart(source, minute, rows, selected=None):
     if not rows:
         st.caption("No truck reservations or proposals at this checkpoint.")
         return
     hours = sorted({minute for shift in source["availability"]["truck"].values() for minute in shift})
-    domain = [min(hours[0], *(r["Start"] for r in rows)), max(hours[-1], *(r["End"] for r in rows))]
+    domain = [min(minute, hours[0], *(r["Start"] for r in rows)), max(minute, hours[-1], *(r["End"] for r in rows))]
     ticks = list(range(((domain[0] + 59) // 60) * 60, domain[1] + 1, 60))
     axis = alt.Axis(title="Malaysia time", values=ticks, grid=True,
                     labelExpr="format(floor(datum.value / 60), '02d') + ':' + format(datum.value % 60, '02d')")
@@ -102,13 +106,13 @@ def fleet_schedule(review):
         y=alt.Y("Truck:N", title=None, scale=alt.Scale(domain=sorted(source["fleet"]))),
         x=alt.X("Start:Q", scale=alt.Scale(domain=domain, nice=False, zero=False), axis=axis),
         x2="End:Q",
-        color=alt.Color("Status:N", scale=alt.Scale(domain=["Proposed", "Committed", "External booking"],
-                        range=["#397bc6", "#007963", "#667588"]), legend=alt.Legend(title=None, orient="bottom")),
+        color=alt.Color("Status:N", scale=alt.Scale(scheme="tableau10"), legend=alt.Legend(title=None, orient="bottom")),
         tooltip=["Order:N", "Truck:N", "Depot:N", "Load:N", "Return:N", "Status:N"],
     )
-    chart = base.mark_bar(cornerRadius=3, size=17).properties(height=112)
-    if domain[0] <= snap.current_minute <= domain[-1]:
-        cursor = alt.Chart(alt.Data(values=[{"minute": snap.current_minute}])).mark_rule(
-            color="#bb6528", strokeDash=[4, 3]).encode(x="minute:Q")
-        chart = chart + cursor
+    if selected:
+        base = base.encode(opacity=alt.condition(alt.datum.Order == selected, alt.value(1.0), alt.value(0.55)))
+    chart = base.mark_bar(cornerRadius=3, size=17).properties(height=max(112, len(source["fleet"]) * 24))
+    cursor = alt.Chart(alt.Data(values=[{"minute": minute}])).mark_rule(
+        color="#bb6528", strokeDash=[4, 3]).encode(x="minute:Q")
+    chart = chart + cursor
     st.altair_chart(chart, width="stretch")
