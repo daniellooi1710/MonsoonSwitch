@@ -1,0 +1,927 @@
+{
+  "name": "smoke",
+  "seed": 2026,
+  "initial_minute": 480,
+  "hubs": {
+    "A": {
+      "stock": {
+        "SKU00": 6,
+        "SKU01": 9,
+        "SKU02": 13,
+        "SKU03": 7,
+        "SKU04": 14,
+        "SKU05": 14,
+        "SKU06": 13,
+        "SKU07": 12
+      }
+    },
+    "B": {
+      "stock": {
+        "SKU00": 5,
+        "SKU01": 12,
+        "SKU02": 6,
+        "SKU03": 15,
+        "SKU04": 8,
+        "SKU05": 12,
+        "SKU06": 11,
+        "SKU07": 15
+      }
+    }
+  },
+  "products": {
+    "SKU00": {
+      "grams": 4451,
+      "millilitres": 11234,
+      "avoidable_cost": 28,
+      "price": 56
+    },
+    "SKU01": {
+      "grams": 4181,
+      "millilitres": 20485,
+      "avoidable_cost": 19,
+      "price": 59
+    },
+    "SKU02": {
+      "grams": 11618,
+      "millilitres": 12891,
+      "avoidable_cost": 30,
+      "price": 57
+    },
+    "SKU03": {
+      "grams": 10542,
+      "millilitres": 18304,
+      "avoidable_cost": 30,
+      "price": 54
+    },
+    "SKU04": {
+      "grams": 6431,
+      "millilitres": 6041,
+      "avoidable_cost": 31,
+      "price": 42
+    },
+    "SKU05": {
+      "grams": 4314,
+      "millilitres": 10706,
+      "avoidable_cost": 15,
+      "price": 54
+    },
+    "SKU06": {
+      "grams": 2688,
+      "millilitres": 19349,
+      "avoidable_cost": 27,
+      "price": 61
+    },
+    "SKU07": {
+      "grams": 7648,
+      "millilitres": 9444,
+      "avoidable_cost": 24,
+      "price": 48
+    }
+  },
+  "fleet": {
+    "A0": {
+      "max_grams": 192000,
+      "max_millilitres": 352000,
+      "max_cartons": 20
+    },
+    "A1": {
+      "max_grams": 265000,
+      "max_millilitres": 480000,
+      "max_cartons": 25
+    },
+    "B0": {
+      "max_grams": 192000,
+      "max_millilitres": 352000,
+      "max_cartons": 20
+    },
+    "B1": {
+      "max_grams": 265000,
+      "max_millilitres": 480000,
+      "max_cartons": 25
+    }
+  },
+  "customers": [
+    "C00",
+    "C01",
+    "C02",
+    "C03",
+    "C04",
+    "C05",
+    "C06",
+    "C07"
+  ],
+  "travel": {
+    "A": {
+      "C00": {
+        "km": 13,
+        "minutes": 13
+      },
+      "C01": {
+        "km": 30,
+        "minutes": 30
+      },
+      "C02": {
+        "km": 14,
+        "minutes": 14
+      },
+      "C03": {
+        "km": 33,
+        "minutes": 33
+      },
+      "C04": {
+        "km": 18,
+        "minutes": 18
+      },
+      "C05": {
+        "km": 26,
+        "minutes": 26
+      },
+      "C06": {
+        "km": 13,
+        "minutes": 13
+      },
+      "C07": {
+        "km": 26,
+        "minutes": 26
+      }
+    },
+    "B": {
+      "C00": {
+        "km": 30,
+        "minutes": 30
+      },
+      "C01": {
+        "km": 13,
+        "minutes": 13
+      },
+      "C02": {
+        "km": 31,
+        "minutes": 31
+      },
+      "C03": {
+        "km": 16,
+        "minutes": 16
+      },
+      "C04": {
+        "km": 35,
+        "minutes": 35
+      },
+      "C05": {
+        "km": 9,
+        "minutes": 9
+      },
+      "C06": {
+        "km": 30,
+        "minutes": 30
+      },
+      "C07": {
+        "km": 9,
+        "minutes": 9
+      }
+    }
+  },
+  "orders": {
+    "O00": {
+      "customer": "C00",
+      "sku": {
+        "SKU04": 2,
+        "SKU02": 6,
+        "SKU05": 2,
+        "SKU00": 1,
+        "SKU07": 1
+      },
+      "mandatory": true,
+      "sla": 573,
+      "window": [
+        537,
+        573
+      ],
+      "late_allowed": false,
+      "late_cost": 8,
+      "finance": {
+        "gross_revenue": 638,
+        "avoidable_cogs": 324,
+        "unscheduled_outcome": "cancelled",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 90,
+        "outcome_admin": 5
+      }
+    },
+    "O01": {
+      "customer": "C01",
+      "sku": {
+        "SKU03": 2,
+        "SKU06": 3,
+        "SKU07": 1,
+        "SKU04": 2
+      },
+      "mandatory": false,
+      "sla": 573,
+      "window": [
+        537,
+        603
+      ],
+      "late_allowed": true,
+      "late_cost": 9,
+      "finance": {
+        "gross_revenue": 423,
+        "avoidable_cogs": 227,
+        "unscheduled_outcome": "deferred",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    },
+    "O02": {
+      "customer": "C02",
+      "sku": {
+        "SKU04": 4,
+        "SKU06": 3,
+        "SKU05": 2,
+        "SKU03": 1,
+        "SKU01": 1
+      },
+      "mandatory": false,
+      "sla": 573,
+      "window": [
+        537,
+        603
+      ],
+      "late_allowed": true,
+      "late_cost": 10,
+      "finance": {
+        "gross_revenue": 572,
+        "avoidable_cogs": 284,
+        "unscheduled_outcome": "deferred",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    },
+    "O03": {
+      "customer": "C03",
+      "sku": {
+        "SKU00": 1,
+        "SKU05": 4,
+        "SKU07": 2,
+        "SKU02": 1,
+        "SKU03": 1
+      },
+      "mandatory": false,
+      "sla": 573,
+      "window": [
+        537,
+        573
+      ],
+      "late_allowed": false,
+      "late_cost": 11,
+      "finance": {
+        "gross_revenue": 479,
+        "avoidable_cogs": 196,
+        "unscheduled_outcome": "deferred",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    },
+    "O04": {
+      "customer": "C04",
+      "sku": {
+        "SKU05": 4,
+        "SKU06": 2,
+        "SKU01": 2,
+        "SKU00": 1,
+        "SKU07": 1
+      },
+      "mandatory": false,
+      "sla": 683,
+      "window": [
+        647,
+        713
+      ],
+      "late_allowed": true,
+      "late_cost": 12,
+      "finance": {
+        "gross_revenue": 560,
+        "avoidable_cogs": 204,
+        "unscheduled_outcome": "cancelled",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    },
+    "O05": {
+      "customer": "C05",
+      "sku": {
+        "SKU06": 2,
+        "SKU01": 1,
+        "SKU05": 2,
+        "SKU03": 5,
+        "SKU00": 1
+      },
+      "mandatory": false,
+      "sla": 683,
+      "window": [
+        647,
+        713
+      ],
+      "late_allowed": true,
+      "late_cost": 13,
+      "finance": {
+        "gross_revenue": 615,
+        "avoidable_cogs": 281,
+        "unscheduled_outcome": "deferred",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    },
+    "O06": {
+      "customer": "C06",
+      "sku": {
+        "SKU07": 5,
+        "SKU05": 1,
+        "SKU06": 2,
+        "SKU04": 1,
+        "SKU03": 1
+      },
+      "mandatory": false,
+      "sla": 683,
+      "window": [
+        647,
+        683
+      ],
+      "late_allowed": false,
+      "late_cost": 14,
+      "finance": {
+        "gross_revenue": 512,
+        "avoidable_cogs": 250,
+        "unscheduled_outcome": "deferred",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    },
+    "O07": {
+      "customer": "C07",
+      "sku": {
+        "SKU07": 6,
+        "SKU01": 2,
+        "SKU00": 1,
+        "SKU03": 1,
+        "SKU04": 1
+      },
+      "mandatory": false,
+      "sla": 683,
+      "window": [
+        647,
+        713
+      ],
+      "late_allowed": true,
+      "late_cost": 15,
+      "finance": {
+        "gross_revenue": 558,
+        "avoidable_cogs": 271,
+        "unscheduled_outcome": "deferred",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    },
+    "O08": {
+      "customer": "C00",
+      "sku": {
+        "SKU04": 2,
+        "SKU01": 1,
+        "SKU00": 2,
+        "SKU02": 2,
+        "SKU06": 1
+      },
+      "mandatory": false,
+      "sla": 793,
+      "window": [
+        757,
+        823
+      ],
+      "late_allowed": true,
+      "late_cost": 16,
+      "finance": {
+        "gross_revenue": 430,
+        "avoidable_cogs": 224,
+        "unscheduled_outcome": "cancelled",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    },
+    "O09": {
+      "customer": "C01",
+      "sku": {
+        "SKU06": 1,
+        "SKU07": 1,
+        "SKU03": 1,
+        "SKU05": 1,
+        "SKU01": 4
+      },
+      "mandatory": false,
+      "sla": 793,
+      "window": [
+        757,
+        793
+      ],
+      "late_allowed": false,
+      "late_cost": 8,
+      "finance": {
+        "gross_revenue": 453,
+        "avoidable_cogs": 172,
+        "unscheduled_outcome": "deferred",
+        "deferred_loss_percent": 25,
+        "missed_penalty": 12,
+        "outcome_admin": 5
+      }
+    }
+  },
+  "availability": {
+    "truck": {
+      "A0": [
+        470,
+        1200
+      ],
+      "A1": [
+        470,
+        1200
+      ],
+      "B0": [
+        470,
+        1200
+      ],
+      "B1": [
+        470,
+        1200
+      ]
+    },
+    "driver": {
+      "A0": [
+        470,
+        1200
+      ],
+      "A1": [
+        470,
+        1200
+      ],
+      "B0": [
+        470,
+        1200
+      ],
+      "B1": [
+        470,
+        1200
+      ]
+    },
+    "slot": {
+      "A-bay0": {
+        "hub": "A",
+        "window": [
+          470,
+          1200
+        ],
+        "base_minutes": 4,
+        "cartons_per_minute": 4
+      },
+      "A-bay1": {
+        "hub": "A",
+        "window": [
+          470,
+          1200
+        ],
+        "base_minutes": 4,
+        "cartons_per_minute": 4
+      },
+      "B-bay0": {
+        "hub": "B",
+        "window": [
+          470,
+          1200
+        ],
+        "base_minutes": 4,
+        "cartons_per_minute": 4
+      },
+      "B-bay1": {
+        "hub": "B",
+        "window": [
+          470,
+          1200
+        ],
+        "base_minutes": 4,
+        "cartons_per_minute": 4
+      }
+    }
+  },
+  "trips": {
+    "A-O00": {
+      "order": "O00",
+      "hub": "A",
+      "gate": "A-east",
+      "truck": "A0",
+      "driver": "A0",
+      "slot": "A-bay0",
+      "start": 525,
+      "depart": 532,
+      "arrive": 545,
+      "end": 564,
+      "distance_km": 13,
+      "incremental_costs": {
+        "transport": 21,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O00": {
+      "order": "O00",
+      "hub": "B",
+      "gate": "B-east",
+      "truck": "B0",
+      "driver": "B0",
+      "slot": "B-bay0",
+      "start": 525,
+      "depart": 532,
+      "arrive": 562,
+      "end": 598,
+      "distance_km": 30,
+      "incremental_costs": {
+        "transport": 38,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O01": {
+      "order": "O01",
+      "hub": "A",
+      "gate": "A-east",
+      "truck": "A0",
+      "driver": "A0",
+      "slot": "A-bay0",
+      "start": 525,
+      "depart": 531,
+      "arrive": 561,
+      "end": 597,
+      "distance_km": 30,
+      "incremental_costs": {
+        "transport": 38,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O01": {
+      "order": "O01",
+      "hub": "B",
+      "gate": "B-east",
+      "truck": "B0",
+      "driver": "B0",
+      "slot": "B-bay0",
+      "start": 525,
+      "depart": 531,
+      "arrive": 544,
+      "end": 563,
+      "distance_km": 13,
+      "incremental_costs": {
+        "transport": 21,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O02": {
+      "order": "O02",
+      "hub": "A",
+      "gate": "A-west",
+      "truck": "A1",
+      "driver": "A1",
+      "slot": "A-bay1",
+      "start": 525,
+      "depart": 532,
+      "arrive": 546,
+      "end": 566,
+      "distance_km": 14,
+      "incremental_costs": {
+        "transport": 22,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O02": {
+      "order": "O02",
+      "hub": "B",
+      "gate": "B-west",
+      "truck": "B1",
+      "driver": "B1",
+      "slot": "B-bay0",
+      "start": 525,
+      "depart": 532,
+      "arrive": 563,
+      "end": 600,
+      "distance_km": 31,
+      "incremental_costs": {
+        "transport": 39,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O03": {
+      "order": "O03",
+      "hub": "A",
+      "gate": "A-west",
+      "truck": "A1",
+      "driver": "A1",
+      "slot": "A-bay0",
+      "start": 525,
+      "depart": 532,
+      "arrive": 565,
+      "end": 604,
+      "distance_km": 33,
+      "incremental_costs": {
+        "transport": 41,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O03": {
+      "order": "O03",
+      "hub": "B",
+      "gate": "B-west",
+      "truck": "B1",
+      "driver": "B1",
+      "slot": "B-bay1",
+      "start": 525,
+      "depart": 532,
+      "arrive": 548,
+      "end": 570,
+      "distance_km": 16,
+      "incremental_costs": {
+        "transport": 24,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O04": {
+      "order": "O04",
+      "hub": "A",
+      "gate": "A-east",
+      "truck": "A0",
+      "driver": "A0",
+      "slot": "A-bay0",
+      "start": 635,
+      "depart": 642,
+      "arrive": 660,
+      "end": 684,
+      "distance_km": 18,
+      "incremental_costs": {
+        "transport": 26,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O04": {
+      "order": "O04",
+      "hub": "B",
+      "gate": "B-east",
+      "truck": "B0",
+      "driver": "B0",
+      "slot": "B-bay0",
+      "start": 635,
+      "depart": 642,
+      "arrive": 677,
+      "end": 718,
+      "distance_km": 35,
+      "incremental_costs": {
+        "transport": 43,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O05": {
+      "order": "O05",
+      "hub": "A",
+      "gate": "A-east",
+      "truck": "A0",
+      "driver": "A0",
+      "slot": "A-bay0",
+      "start": 635,
+      "depart": 642,
+      "arrive": 668,
+      "end": 700,
+      "distance_km": 26,
+      "incremental_costs": {
+        "transport": 34,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O05": {
+      "order": "O05",
+      "hub": "B",
+      "gate": "B-east",
+      "truck": "B0",
+      "driver": "B0",
+      "slot": "B-bay0",
+      "start": 635,
+      "depart": 642,
+      "arrive": 651,
+      "end": 666,
+      "distance_km": 9,
+      "incremental_costs": {
+        "transport": 17,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O06": {
+      "order": "O06",
+      "hub": "A",
+      "gate": "A-west",
+      "truck": "A1",
+      "driver": "A1",
+      "slot": "A-bay1",
+      "start": 635,
+      "depart": 642,
+      "arrive": 655,
+      "end": 674,
+      "distance_km": 13,
+      "incremental_costs": {
+        "transport": 21,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O06": {
+      "order": "O06",
+      "hub": "B",
+      "gate": "B-west",
+      "truck": "B1",
+      "driver": "B1",
+      "slot": "B-bay0",
+      "start": 635,
+      "depart": 642,
+      "arrive": 672,
+      "end": 708,
+      "distance_km": 30,
+      "incremental_costs": {
+        "transport": 38,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O07": {
+      "order": "O07",
+      "hub": "A",
+      "gate": "A-west",
+      "truck": "A1",
+      "driver": "A1",
+      "slot": "A-bay0",
+      "start": 635,
+      "depart": 642,
+      "arrive": 668,
+      "end": 700,
+      "distance_km": 26,
+      "incremental_costs": {
+        "transport": 34,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O07": {
+      "order": "O07",
+      "hub": "B",
+      "gate": "B-west",
+      "truck": "B1",
+      "driver": "B1",
+      "slot": "B-bay1",
+      "start": 635,
+      "depart": 642,
+      "arrive": 651,
+      "end": 666,
+      "distance_km": 9,
+      "incremental_costs": {
+        "transport": 17,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O08": {
+      "order": "O08",
+      "hub": "A",
+      "gate": "A-east",
+      "truck": "A0",
+      "driver": "A0",
+      "slot": "A-bay0",
+      "start": 745,
+      "depart": 751,
+      "arrive": 764,
+      "end": 783,
+      "distance_km": 13,
+      "incremental_costs": {
+        "transport": 21,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O08": {
+      "order": "O08",
+      "hub": "B",
+      "gate": "B-east",
+      "truck": "B0",
+      "driver": "B0",
+      "slot": "B-bay0",
+      "start": 745,
+      "depart": 751,
+      "arrive": 781,
+      "end": 817,
+      "distance_km": 30,
+      "incremental_costs": {
+        "transport": 38,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "A-O09": {
+      "order": "O09",
+      "hub": "A",
+      "gate": "A-east",
+      "truck": "A0",
+      "driver": "A0",
+      "slot": "A-bay0",
+      "start": 745,
+      "depart": 751,
+      "arrive": 781,
+      "end": 817,
+      "distance_km": 30,
+      "incremental_costs": {
+        "transport": 38,
+        "manpower": 12,
+        "loading": 5
+      }
+    },
+    "B-O09": {
+      "order": "O09",
+      "hub": "B",
+      "gate": "B-east",
+      "truck": "B0",
+      "driver": "B0",
+      "slot": "B-bay0",
+      "start": 745,
+      "depart": 751,
+      "arrive": 764,
+      "end": 783,
+      "distance_km": 13,
+      "incremental_costs": {
+        "transport": 21,
+        "manpower": 12,
+        "loading": 5
+      }
+    }
+  },
+  "original_assignments": {
+    "O00": "A-O00",
+    "O01": "B-O01",
+    "O02": "A-O02",
+    "O03": "B-O03",
+    "O04": "A-O04",
+    "O05": "B-O05",
+    "O06": "A-O06",
+    "O07": "B-O07",
+    "O08": "A-O08",
+    "O09": "B-O09"
+  },
+  "reservations": {
+    "locked-B": {
+      "hub": "B",
+      "sku": {
+        "SKU00": 2
+      },
+      "truck": "B0",
+      "driver": "B0",
+      "slot": "B-bay0",
+      "start": 475,
+      "depart": 484,
+      "arrive": 496,
+      "end": 515,
+      "cost": 29
+    }
+  },
+  "replenishments": [
+    {
+      "hub": "B",
+      "sku": "SKU00",
+      "quantity": 12,
+      "minute": 660,
+      "confirmed": true
+    },
+    {
+      "hub": "B",
+      "sku": "SKU00",
+      "quantity": 12,
+      "minute": 540,
+      "confirmed": false
+    }
+  ],
+  "events": []
+}
