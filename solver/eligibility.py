@@ -27,6 +27,21 @@ def resource_windows(trip: Trip) -> tuple[tuple[Reason, str, TimeWindow], ...]:
     )
 
 
+def residual_windows(shift: TimeWindow, occupied: list[TimeWindow]) -> tuple[TimeWindow, ...]:
+    """Subtract half-open bookings from a resource's shift."""
+    start = shift.start
+    free = []
+    for interval in sorted(occupied, key=lambda window: window.start):
+        if interval.start >= shift.end:
+            break
+        if start < interval.start:
+            free.append(TimeWindow(start, interval.start))
+        start = max(start, interval.end)
+    if start < shift.end:
+        free.append(TimeWindow(start, shift.end))
+    return tuple(free)
+
+
 def _covers(windows: tuple[TimeWindow, ...], needed: TimeWindow) -> bool:
     covered_until = needed.start
     for window in sorted(windows, key=lambda window: window.start):
@@ -118,8 +133,8 @@ def eligible_trips(snapshot: Snapshot) -> EligibilityResult:
             reasons.append(Reason.OUTSIDE_RECEIVING_WINDOW)
         if trip.arrival > order.due_minute and not order.permits_late:
             reasons.append(Reason.LATE_NOT_PERMITTED)
-        if (trip.trip_cost_sen is None and trip.charges is None) or (
-            trip.arrival > order.due_minute and not trip.includes_late_charge and order.late_charge_sen is None
+        if (trip.trip_cost_rm is None and trip.charges is None) or (
+            trip.arrival > order.due_minute and not trip.includes_late_charge and order.late_charge_rm is None
         ):
             reasons.append(Reason.COST_UNKNOWN)
         capacities = ((trip.capacity_weight_g, order.weight_g), (trip.capacity_volume_ml, order.volume_ml))
@@ -146,7 +161,7 @@ def eligible_trips(snapshot: Snapshot) -> EligibilityResult:
             order = orders[order_id]
             candidates.sort(key=lambda t: (
                 order.mandatory_on_time and t.arrival > order.due_minute,
-                scheduled_cost(order, t).total_sen, t.id != order.previous_trip_id, t.arrival, t.id,
+                scheduled_cost(order, t).total_rm, t.id != order.previous_trip_id, t.arrival, t.id,
             ))
             limited_orders.append(order_id)
         retained.extend(candidates[:limit])

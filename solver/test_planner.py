@@ -10,7 +10,7 @@ from .example import three_order_snapshot
 
 @pytest.mark.parametrize(
     ("scenario", "cohort", "incremental", "last_hub"),
-    [("closure", 5300, 5300, None), ("reopened", 4400, 600, "A"), ("tentative", 5300, 1500, None)],
+    [("closure", 53, 53, None), ("reopened", 44, 6, "A"), ("tentative", 53, 15, None)],
 )
 def test_three_order_example(scenario, cohort, incremental, last_hub):
     snapshot = three_order_snapshot(scenario)
@@ -18,8 +18,8 @@ def test_three_order_example(scenario, cohort, incremental, last_hub):
 
     assert plan.status == PlanStatus.OPTIMAL
     assert plan.mandatory_on_time_misses == 0
-    assert plan.cohort_total_sen == cohort
-    assert plan.incremental_cost_sen == incremental
+    assert plan.cohort_total_rm == cohort
+    assert plan.incremental_cost_rm == incremental
     assert plan.fixed_approvals == snapshot.fixed_approvals
     assert [(d.order_id, d.trip_id) for d in plan.decisions] == [
         ("U", "D-early"), ("F", "B-shared"), ("L", "A-late" if last_hub else None),
@@ -28,7 +28,7 @@ def test_three_order_example(scenario, cohort, incremental, last_hub):
     assert plan.on_time_count == 2
     assert plan.late_count == int(last_hub == "A")
     assert plan.decisions[-1].hub_id == last_hub
-    assert plan.decisions[-1].costs.bundled_trip_and_late_sen == (600 if last_hub else 0)
+    assert plan.decisions[-1].costs.bundled_trip_and_late_rm == (6 if last_hub else 0)
     if not last_hub:
         assert plan.decisions[-1].reasons == (Reason.ECONOMICALLY_DOMINATED,)
 
@@ -66,7 +66,7 @@ def test_accumulates_individual_reasons_from_the_snapshot():
 
 def test_shared_stock_and_mandatory_priority_over_cost():
     snapshot = three_order_snapshot("closure")
-    mandatory = replace(snapshot.orders[0], unscheduled_cost_sen=0)
+    mandatory = replace(snapshot.orders[0], unscheduled_cost_rm=0)
     optional = snapshot.orders[1]
     # Distinct trips and resources isolate the cumulative stock constraint.
     first, second = independent_b_trips(snapshot)
@@ -81,7 +81,7 @@ def test_shared_stock_and_mandatory_priority_over_cost():
     assert first.outcome == Outcome.SCHEDULED
     assert second.outcome == Outcome.UNSCHEDULED
     assert second.reasons == (Reason.RESOURCE_CONTENTION,)
-    assert plan.incremental_cost_sen == 1000 + optional.unscheduled_cost_sen
+    assert plan.incremental_cost_rm == 10 + optional.unscheduled_cost_rm
 
 
 def independent_b_trips(snapshot):
@@ -117,7 +117,7 @@ def test_no_incumbent_keeps_fixed_approvals():
 
     assert plan.status == PlanStatus.NO_RESULT
     assert plan.decisions == plan.fixed_approvals == snapshot.fixed_approvals
-    assert plan.cohort_total_sen is None
+    assert plan.cohort_total_rm is None
 
 
 def test_cost_stage_without_an_incumbent_keeps_the_priority_solution(monkeypatch):
@@ -160,8 +160,8 @@ def test_answer_key_greedy_allocation_uses_same_inputs():
     snapshot = three_order_snapshot("closure")
     options = {(t.order_id, t.id): t for t in eligible_trips(snapshot).eligible}
     u_trip = options["U", "B-shared"]
-    skipped_cost = sum(o.unscheduled_cost_sen for o in snapshot.orders if o.id in {"F", "L"})
-    assert u_trip.trip_cost_sen + skipped_cost == 7500
+    skipped_cost = sum(o.unscheduled_cost_rm for o in snapshot.orders if o.id in {"F", "L"})
+    assert u_trip.trip_cost_rm + skipped_cost == 75
     assert ("F", "B-shared") in options
     assert ("F", "D-early") not in options
 
@@ -199,18 +199,18 @@ def test_confirmed_access_effective_after_loading_still_blocks_trip():
 
 def test_only_unbundled_late_charge_is_added():
     snapshot = three_order_snapshot("reopened")
-    order = replace(snapshot.orders[0], late_charge_sen=125)
+    order = replace(snapshot.orders[0], late_charge_rm=2)
     bundled = solve(replace(snapshot, orders=(order,)))
-    assert bundled.incremental_cost_sen == 600
-    separate = replace(snapshot.trips[1], trip_cost_sen=475, includes_late_charge=False)
+    assert bundled.incremental_cost_rm == 6
+    separate = replace(snapshot.trips[1], trip_cost_rm=4, includes_late_charge=False)
     plan = solve(replace(snapshot, orders=(order,), trips=(separate,)))
-    assert plan.incremental_cost_sen == 600
-    assert plan.decisions[-1].costs.late_sen == 125
+    assert plan.incremental_cost_rm == 6
+    assert plan.decisions[-1].costs.late_rm == 2
 
 
 def test_equal_cost_retains_previous_trip():
     snapshot = three_order_snapshot("closure")
     order = replace(snapshot.orders[0], previous_trip_id="D-early")
     first, second = snapshot.trips[:2]
-    snapshot = replace(snapshot, orders=(order,), trips=(first, replace(second, trip_cost_sen=1000)))
+    snapshot = replace(snapshot, orders=(order,), trips=(first, replace(second, trip_cost_rm=10)))
     assert solve(snapshot).assignments[0].trip_id == "D-early"

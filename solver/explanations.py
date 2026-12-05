@@ -1,5 +1,6 @@
 """Explain skipped orders by comparing each candidate with the chosen allocation."""
 
+from collections import defaultdict
 from dataclasses import replace
 
 from .contracts import Outcome, Reason
@@ -21,6 +22,10 @@ def _conflicts(snapshot, option, assignments):
             loads.append((other.load_start, assignment.order_inputs.sku_quantities))
     used_stock = {}
     hub = snapshot.hubs[trip.hub_id]
+    reserved_skus = defaultdict(dict)
+    for reservation in hub.stock_reservations:
+        reserved_skus[reservation.minute][reservation.sku] = 0
+    loads.extend(reserved_skus.items())
     for minute, quantities in sorted(loads, key=lambda load: load[0]):
         for sku, quantity in quantities.items():
             used_stock[sku] = used_stock.get(sku, 0) + quantity
@@ -43,7 +48,7 @@ def explain_skips(snapshot, decisions, choices, policy):
                 continue
             protects_service = (policy.protect_mandatory_on_time and decision.mandatory_on_time_miss
                                 and not option.mandatory_on_time_miss)
-            if not protects_service and option.costs.total_sen > decision.costs.total_sen:
+            if not protects_service and option.costs.total_rm > decision.costs.total_rm:
                 reasons.append(Reason.ECONOMICALLY_DOMINATED)
             elif _conflicts(snapshot, option, assignments):
                 reasons.append(Reason.RESOURCE_CONTENTION)

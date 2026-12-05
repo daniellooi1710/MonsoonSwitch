@@ -15,8 +15,8 @@
       "due_minute": 720,
       "mandatory_on_time": true,
       "permits_late": false,
-      "late_charge_sen": 0,
-      "unscheduled_cost_sen": 5000,
+      "late_charge_rm": 0,
+      "unscheduled_cost_rm": 50,
       "unscheduled_action": "hold"
     },
     {
@@ -33,8 +33,8 @@
       "due_minute": 700,
       "mandatory_on_time": false,
       "permits_late": false,
-      "late_charge_sen": 0,
-      "unscheduled_cost_sen": 5000,
+      "late_charge_rm": 0,
+      "unscheduled_cost_rm": 50,
       "unscheduled_action": "hold"
     },
     {
@@ -51,8 +51,8 @@
       "due_minute": 750,
       "mandatory_on_time": false,
       "permits_late": true,
-      "late_charge_sen": null,
-      "unscheduled_cost_sen": 1500,
+      "late_charge_rm": null,
+      "unscheduled_cost_rm": 15,
       "unscheduled_action": "hold"
     }
   ],
@@ -70,7 +70,7 @@
       "arrival": 690,
       "return_minute": 735,
       "capacity_units": 2,
-      "trip_cost_sen": 1000,
+      "trip_cost_rm": 10,
       "includes_late_charge": false
     },
     {
@@ -86,7 +86,7 @@
       "arrival": 695,
       "return_minute": 715,
       "capacity_units": 2,
-      "trip_cost_sen": 2200,
+      "trip_cost_rm": 22,
       "includes_late_charge": false
     },
     {
@@ -102,7 +102,7 @@
       "arrival": 695,
       "return_minute": 735,
       "capacity_units": 2,
-      "trip_cost_sen": 1600,
+      "trip_cost_rm": 16,
       "includes_late_charge": false
     },
     {
@@ -118,7 +118,7 @@
       "arrival": 710,
       "return_minute": 740,
       "capacity_units": 2,
-      "trip_cost_sen": null,
+      "trip_cost_rm": null,
       "includes_late_charge": false
     },
     {
@@ -134,7 +134,7 @@
       "arrival": 790,
       "return_minute": 830,
       "capacity_units": 2,
-      "trip_cost_sen": 4000,
+      "trip_cost_rm": 40,
       "includes_late_charge": true
     },
     {
@@ -150,7 +150,7 @@
       "arrival": 770,
       "return_minute": 805,
       "capacity_units": 2,
-      "trip_cost_sen": 600,
+      "trip_cost_rm": 6,
       "includes_late_charge": true
     }
   ],
