@@ -1,125 +1,196 @@
-"""Bridge the shared data and checker contracts to the CP-SAT planner."""
+"""Run the production solver on verification fixtures using integer RM throughout."""
 
 from collections import Counter, defaultdict
-from typing import cast
+from dataclasses import asdict
 
-from data import OrderResult, PlanResult, eligible_candidates
-from data.finance import order_ledger
+from checker import verified_solver_plan
+from data import eligible_candidates, protect_mandatory, snapshot_version, trip_issue, unavailable_period
+from data.finance import committed_cost_rm, integer_rm, order_ledger
 
+from .arrangements import explain_arrangements
 from .contracts import (
-    Hub, Order, PlanningPolicy, PlanningSnapshot, PlanStatus, Replenishment,
-    Route, RouteStatus, StockReservation, TimeWindow, Trip,
+    Hub, Order, OrderEconomics, PlanningPolicy, PlanningSnapshot, Replenishment,
+    Route, RouteStatus, TimeWindow, Trip,
 )
-from .eligibility import residual_windows
 from .ledger import scheduled_decision
 from .planner import solve
 
 
-def _planning_snapshot(snapshot: dict) -> PlanningSnapshot:
-    originals = snapshot.get("original_assignments", {})
-    orders = {}
-    for order_id, row in snapshot["orders"].items():
-        orders[order_id] = Order(
-            id=order_id, destination_id=row.get("customer", order_id),
-            sku_quantities=row["sku"], load_units=sum(row["sku"].values()),
-            receiving_window=TimeWindow(*row["window"]), due_minute=row["sla"],
-            mandatory_on_time=row["mandatory"], permits_late=row.get("late_allowed", False),
-            late_charge_rm=0, unscheduled_cost_rm=cast(int, order_ledger(row, None)["loss"]),
-            previous_trip_id=originals.get(order_id),
+def _order(snapshot, key, row):
+    finance = row.get("finance")
+    economics = None
+    action = "hold"
+    loss = order_ledger(row, None)
+    if finance:
+        revenue = finance["gross_revenue"]
+        margin = revenue - finance["avoidable_cogs"]
+        cancelled = finance["unscheduled_outcome"] == "cancelled"
+        action = "cancellation" if cancelled else "hold"
+        retained_percent = 0 if cancelled else 100 - finance["deferred_loss_percent"]
+        economics = OrderEconomics(
+            gross_revenue_rm=revenue, avoidable_cost_rm=finance["avoidable_cogs"],
+            retained_revenue_if_unscheduled_rm=revenue * retained_percent // 100,
+            retained_margin_if_unscheduled_rm=margin - loss["lost_margin"],
+            missed_penalty_rm=loss["penalty"], admin_rm=loss["admin"],
         )
+    products = snapshot.get("products")
 
-    routes = {}
-    trips = {}
-    for trip_id, row in eligible_candidates(snapshot).items():
-        order = orders[row["order"]]
-        routes[trip_id] = Route(row["hub"], order.destination_id, RouteStatus.CLEAR)
-        trips[trip_id] = Trip(
-            id=trip_id, order_id=order.id, hub_id=row["hub"], route_id=trip_id,
-            truck_id=row["truck"], driver_id=row["driver"], loading_slot_id=row["slot"],
-            load_start=row["start"], depart=row["depart"], arrival=row["arrive"],
-            return_minute=row["end"], capacity_units=order.load_units,
-            trip_cost_rm=cast(int, order_ledger(snapshot["orders"][order.id], row)["loss"]),
-            includes_late_charge=True,
-        )
+    def quantity(field):
+        if products is None:
+            return None
+        return sum(products[sku][field] * count for sku, count in row["sku"].items())
 
-    fixed = []
-    bookings = [(row, row["sku"]) for row in snapshot["reservations"].values()]
-    for order_id, trip_id in snapshot.get("fixed_assignments", {}).items():
-        trip = trips.get(trip_id)
-        if trip is None or trip.order_id != order_id:
-            raise ValueError(f"Fixed trip {trip_id} is ineligible for order {order_id}")
-        fixed.append(scheduled_decision(orders[order_id], trip))
-        bookings.append((snapshot["trips"][trip_id], orders[order_id].sku_quantities))
-
-    occupied = defaultdict(list)
-    stock_reservations = defaultdict(list)
-    for row, quantities in bookings:
-        for kind, end in (("truck", "end"), ("driver", "end"), ("slot", "depart")):
-            occupied[kind, row[kind]].append(TimeWindow(row["start"], row[end]))
-        for sku, quantity in quantities.items():
-            stock_reservations[row["hub"]].append(StockReservation(sku, quantity, row["start"]))
-
-    availability = snapshot["availability"]
-
-    def calendar(kind):
-        return {
-            resource_id: residual_windows(
-                TimeWindow(*(window["window"] if kind == "slot" else window)),
-                occupied[kind, resource_id],
-            )
-            for resource_id, window in availability[kind].items()
-        }
-
-    replenishments = defaultdict(list)
-    for row in snapshot.get("replenishments", ()):
-        replenishments[row["hub"]].append(
-            Replenishment(row["sku"], row["quantity"], row["minute"], row["confirmed"])
-        )
-    hubs = {
-        hub_id: Hub(True, row["stock"], tuple(replenishments[hub_id]),
-                    stock_reservations=tuple(stock_reservations[hub_id]))
-        for hub_id, row in snapshot["hubs"].items()
-    }
-    # Shared fixtures replay a full day. The shared eligibility screen uses
-    # the snapshot minute to determine which access events are known.
-    return PlanningSnapshot(
-        orders=tuple(orders.values()), trips=tuple(trips.values()), hubs=hubs, routes=routes,
-        accessible_destinations=frozenset(order.destination_id for order in orders.values()),
-        trucks=calendar("truck"), drivers=calendar("driver"), loading_slots=calendar("slot"),
-        fixed_approvals=tuple(fixed),
+    return Order(
+        id=key, destination_id=row.get("customer", key), sku_quantities=row["sku"],
+        load_units=sum(row["sku"].values()), receiving_window=TimeWindow(*row["window"]),
+        due_minute=row["sla"], mandatory_on_time=row["mandatory"], permits_late=row.get("late_allowed", False),
+        late_charge_rm=row.get("late_cost", 0), unscheduled_cost_rm=loss["loss"],
+        weight_g=quantity("grams"), volume_ml=quantity("millilitres"), economics=economics,
+        unscheduled_action=action,
+        previous_trip_id=snapshot.get("original_assignments", {}).get(key),
+        service_minutes=row.get("service_minutes", 0),
     )
 
 
-def optimise(snapshot: dict, policy: PlanningPolicy = PlanningPolicy()) -> PlanResult:
-    """Optimise a shared data snapshot and return a checker-compatible RM ledger.
+def _trip(snapshot, key, row, order):
+    vehicle = snapshot.get("fleet", {}).get(row["truck"], {})
+    cost = (sum(integer_rm(value) for value in row["incremental_costs"].values())
+            if "incremental_costs" in row else integer_rm(row["cost"]))
+    return Trip(
+        id=key, order_id=order.id, hub_id=row["hub"], route_id=key,
+        truck_id=row["truck"], driver_id=row["driver"], loading_slot_id=row["slot"],
+        load_start=row["start"], depart=row["depart"], arrival=row["arrive"], return_minute=row["end"],
+        site_arrival=row.get("site_arrival"), service_end=row.get("service_end"),
+        capacity_units=vehicle.get("max_cartons", order.load_units),
+        capacity_weight_g=vehicle.get("max_grams"), capacity_volume_ml=vehicle.get("max_millilitres"),
+        trip_cost_rm=cost,
+    )
 
-    The input supplies valid, mutually compatible reservations and fixed
-    approvals. A solve without an incumbent raises RuntimeError.
-    """
-    result = solve(_planning_snapshot(snapshot), policy)
-    if result.status == PlanStatus.NO_RESULT:
+
+def _remaining_shifts(snapshot, booked, kind):
+    windows = {}
+    for key, availability in snapshot["availability"][kind].items():
+        start, end = availability["window"] if kind == "slot" else availability
+        occupied = sorted(
+            (trip["start"], trip["depart" if kind == "slot" else "end"])
+            for trip in booked if trip[kind] == key
+        )
+        free = []
+        for busy_start, busy_end in occupied:
+            if start < busy_start:
+                free.append(TimeWindow(start, min(busy_start, end)))
+            start = max(start, busy_end)
+            if start >= end:
+                break
+        if start < end:
+            free.append(TimeWindow(start, end))
+        windows[key] = tuple(free)
+    return windows
+
+
+def _remaining_hub(snapshot, hub_id, booked):
+    # Reserve each fixed load against inventory available at its loading minute.
+    # Earlier open orders must also leave enough for all later locked draws.
+    changes = defaultdict(Counter)
+    for receipt in snapshot.get("replenishments", []):
+        if receipt["hub"] == hub_id and receipt["confirmed"]:
+            changes[receipt["sku"]][receipt["minute"]] += receipt["quantity"]
+    for trip in booked:
+        if trip["hub"] == hub_id:
+            for sku, count in trip["sku"].items():
+                changes[sku][trip["start"]] -= count
+    stock = dict(snapshot["hubs"][hub_id]["stock"])
+    replenishments = []
+    for sku, deltas in changes.items():
+        balance = stock.get(sku, 0)
+        levels = [(0, balance)]
+        for minute, change in sorted(deltas.items()):
+            balance += change
+            levels.append((minute, balance))
+        next_minute, capacity = levels[-1]
+        for minute, level in reversed(levels[:-1]):
+            if level < capacity:
+                replenishments.append(Replenishment(sku, capacity - level, next_minute, True))
+            capacity = min(capacity, level)
+            next_minute = minute
+        if capacity < 0:
+            raise ValueError(f"Fixed loads exceed stock for {sku} at Hub {hub_id}")
+        stock[sku] = capacity
+    return Hub(usable=True, stock=stock, replenishments=tuple(replenishments))
+
+
+def solver_snapshot(snapshot: dict) -> PlanningSnapshot:
+    """Translate gross fixture resources to the solver's net-resource contract."""
+    orders = {key: _order(snapshot, key, row) for key, row in snapshot["orders"].items()}
+    candidates = eligible_candidates(snapshot)
+    fixed = snapshot.get("fixed_assignments", {})
+    booked = list(snapshot["reservations"].values())
+    for booking_id, booking in snapshot["reservations"].items():
+        period = unavailable_period(snapshot, booking)
+        if period:
+            raise ValueError(_outage_review(snapshot, booking_id, booking, period))
+    approvals = []
+    for key, trip_id in fixed.items():
+        row = snapshot["trips"].get(trip_id)
+        if row is None:
+            raise ValueError(f"Fixed trip {trip_id} is missing for {key}; approval requires review")
+        period = unavailable_period(snapshot, row)
+        if period:
+            raise ValueError(_outage_review(snapshot, key, row, period))
+        issue = trip_issue(snapshot, row, fixed=True)
+        if row["order"] != key or issue:
+            raise ValueError(f"Fixed trip {trip_id} is ineligible for {key}. "
+                             f"Approval requires review ({issue or 'wrong order'})")
+        booked.append({**row, "sku": orders[key].sku_quantities})
+        approvals.append(scheduled_decision(orders[key], _trip(snapshot, trip_id, row, orders[key])))
+    trips = tuple(
+        _trip(snapshot, key, row, orders[row["order"]]) for key, row in candidates.items()
+        if row["order"] not in fixed
+    )
+    return PlanningSnapshot(
+        version=snapshot_version(snapshot), now_minute=snapshot["minute"], orders=tuple(orders.values()),
+        trips=trips, fixed_approvals=tuple(approvals),
+        hubs={key: _remaining_hub(snapshot, key, booked) for key in snapshot["hubs"]},
+        routes={trip.id: Route(trip.hub_id, orders[trip.order_id].destination_id, RouteStatus.CLEAR)
+                for trip in trips},
+        accessible_destinations=frozenset(order.destination_id for order in orders.values()),
+        trucks=_remaining_shifts(snapshot, booked, "truck"), drivers=_remaining_shifts(snapshot, booked, "driver"),
+        loading_slots=_remaining_shifts(snapshot, booked, "slot"),
+        committed_cost_rm=committed_cost_rm(snapshot),
+    )
+
+
+def _outage_review(snapshot, booking_id, booking, period):
+    kind, resource = period["kind"], period["resource"]
+    following = sorted({
+        row["order"] for row in snapshot["trips"].values()
+        if row[kind] == resource and booking["start"] < row["start"] < period["end"]
+        and row["order"] != booking.get("order")
+    })
+    return (f"Dispatcher review required for {booking_id}: {kind} {resource} unavailable "
+            f"[{period['start']}, {period['end']}); later orders with affected appointments: {following}")
+
+
+def checked_result(snapshot: dict, policy: PlanningPolicy | str | dict | None = None):
+    """Return the verified fixture-format plan and the original solver result."""
+    if not isinstance(policy, PlanningPolicy):
+        policy = PlanningPolicy(protect_mandatory_on_time=protect_mandatory(policy))
+    result = solve(solver_snapshot(snapshot), policy)
+    if result.status == "no_result":
         raise RuntimeError(f"Optimisation finished without a plan ({result.solver_status})")
+    return verified_solver_plan(snapshot, result), result
 
-    rows = {}
-    totals = Counter()
-    for decision in result.decisions:
-        order = snapshot["orders"][decision.order_id]
-        trip = snapshot["trips"].get(decision.trip_id)
-        ledger = order_ledger(order, trip)
-        row: OrderResult = {"trip_id": decision.trip_id, "cost": cast(int, ledger["loss"])}
-        if "finance" in order:
-            row["ledger"] = ledger
-            totals.update({key: value for key, value in ledger.items() if isinstance(value, int)})
-        rows[decision.order_id] = row
 
-    plan: PlanResult = {
-        "orders": rows,
-        "reservation_ids": sorted(snapshot["reservations"]),
-        "total_cost": sum(row["cost"] for row in rows.values()),
+def optimise(snapshot: dict, policy: PlanningPolicy | str | dict | None = None):
+    """Return a checked plan, its objective status and per-order decision evidence."""
+    plan, result = checked_result(snapshot, policy)
+    explain_arrangements(snapshot, plan, result)
+    plan["planning"] = {
+        "status": result.status.value, "snapshot_version": result.snapshot_version,
+        "stages": [asdict(stage) for stage in result.stages],
+        "mandatory_on_time_misses": result.mandatory_on_time_misses,
+        "incremental_loss_rm": result.incremental_cost_rm,
+        "changed_assignments": result.changed_assignments, "extra_trips": result.extra_trips,
+        "limited_order_ids": list(result.limited_order_ids),
     }
-    if "products" in snapshot:
-        plan["ledger"] = {
-            "committed": sum(row["cost"] for row in snapshot["reservations"].values()),
-            **totals,
-        }
     return plan

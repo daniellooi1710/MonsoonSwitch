@@ -7,16 +7,16 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 from .seeded import DEFAULT_SEED, generate_scenario
-from .dispatch_day import (
-    direct_trip, dispatch_day_alternative, dispatch_day_script, dispatch_day_snapshot,
-    operation_issue, refresh_dispatch_day,
-)
+from .appointments import appointment_issue, prepare_appointments, require_current_appointments, unavailable_period
 
 
 class OrderResult(TypedDict):
     trip_id: str | None
     cost: int
     ledger: NotRequired[dict[str, str | int]]
+    previous_trip_id: NotRequired[str | None]
+    mandatory_on_time_miss: NotRequired[bool]
+    reasons: NotRequired[list[dict]]
 
 
 class PlanResult(TypedDict):
@@ -24,6 +24,7 @@ class PlanResult(TypedDict):
     reservation_ids: list[str]
     total_cost: int
     ledger: NotRequired[dict[str, int]]
+    planning: NotRequired[dict]
 
 
 def load_scenario(
@@ -97,6 +98,13 @@ def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None
         return "invalid trip times"
     if not fixed and trip["start"] < snapshot["minute"]:
         return "loading has already started"
+    if "appointments" in snapshot:
+        issue = appointment_issue(snapshot, trip, fixed)
+        if issue:
+            return issue
+    period = unavailable_period(snapshot, trip)
+    if period:
+        return f"{period['kind']} {period['resource']} unavailable [{period['start']}, {period['end']})"
     if trip.get("available_from", 0) > snapshot["minute"]:
         return "trip is awaiting confirmed reopening"
     if trip.get("requires_confirmed_reopening") and not any(
@@ -149,7 +157,8 @@ def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None
         or not slot["window"][0] <= trip["start"] < trip["depart"] <= slot["window"][1]
     ):
         return "loading slot unavailable"
-    if "cartons_per_minute" in slot:
+    started_appointment = "appointments" in snapshot and fixed and trip["start"] <= snapshot["minute"]
+    if "cartons_per_minute" in slot and not started_appointment:
         cartons = sum(order["sku"].values())
         rate = slot["cartons_per_minute"]
         if rate <= 0:
@@ -167,6 +176,8 @@ def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None
 
 def eligible_candidates(snapshot: dict) -> dict:
     """Include valid fixed bookings alongside trips available for new assignments."""
+    if "appointments" in snapshot:
+        require_current_appointments(snapshot)
     fixed = snapshot.get("fixed_assignments", {})
     return {
         trip_id: trip
