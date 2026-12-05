@@ -91,13 +91,14 @@ Run .\.venv\Scripts\python.exe -m tests.benchmark_verification from the
 repository root. The benchmark uses the installed solver.solve and the
 independent checker for the six seed-2026 scenarios. See BENCHMARK.txt.
 
-Cross-branch integration after main d0139ea
+Merged planning contract
 
 The RM fixture is the input to both planners. The adapter applies confirmed
 access restrictions, time windows, shifts and loading limits and passes
-residual stock and free resource intervals to the solver. Native solver
-amounts are integer sen. The checker compares them exactly with fixture RM
-multiplied by 100 before exposing a result. A discrepancy raises ValueError.
+residual stock and free resource intervals to the solver. All monetary inputs,
+financial objectives, checker ledgers and plan outputs use integer RM. The
+checker compares native amounts directly with the fixture. A discrepancy
+raises ValueError.
 The financial benchmark reports revenue and margin on fulfilled orders.
 For the solver's separate expected-revenue metric, a deferred order retains
 the same percentage of revenue as the fixture's assumed retention fraction,
@@ -108,28 +109,10 @@ Optimisation branch (Person 1)
 Run the production solver on data.solver_bridge.solver_snapshot(fixture).
 Keep generated-route examples in solver/ for solver-specific tests. Use
 the data/ seed and event sequence for cross-team acceptance. Coordinate
-any migration of solver.contracts amount units with the dashboard and data
-owners. Changing only a field name or adding a display conversion risks
-scaling an RM amount twice.
+any change to the shared whole-RM contract with the dashboard and data owners.
 
-Incident-workflow branch (Person 3)
-PlanningTools currently defaults to workflow.demo_planner. At its greedy
-and optimize injection points, build one fixture-format snapshot from the
-confirmed workflow state and the canonical scenario. Bind the result to the
-workflow scenario_id and version, including in what-if scenarios. Carry
-over exact approved trip IDs, current minute, gate/direction, eligibility
-and confirmed resource changes. Supply gross availability plus approvals
-once. Workflow's residual_resources is already net and must not be passed
-as opening stock. Keep the SQLite approval transaction and stale checks.
-Map the verified RM plan into workflow.models.PlanResult with actual status,
-arrival times, skipped IDs and assignment-only new spend. Test approval,
-reopening and isolated simulation with the same canonical fixture.
-
-Dashboard branch (Person 4)
-app.py still constructs a rehearsal snapshot and calls demo_data.demo_plans.
-Use the workflow's actual versioned comparison and approval instead. Select
-load_scenario("main") for the normal demo. Use the shared micro sequence
-above for the RM75/RM53/RM44 test. The multiple examples use different
-trip IDs and clocks. Derive windows, arrivals and hub labels from the chosen
-fixture. Display verified whole RM. Show the added assignment cost and
-cohort total separately. Retain solver status for feasible or timed-out runs.
+Workflow and dashboard
+The merged workflow returns the checked cohort loss in total_cost_rm and
+the cost of newly assigned deliveries in new_assignment_cost_rm. The
+dashboard can display those integer amounts directly. After U and F are
+approved, the recovery plan reports RM44 and RM6 in those respective fields.

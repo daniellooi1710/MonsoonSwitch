@@ -139,9 +139,10 @@ def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None
 
 
 def eligible_candidates(snapshot: dict) -> dict:
-    """Return statically eligible trips keyed by trip ID for either planner."""
+    """Include valid fixed bookings alongside trips available for new assignments."""
+    fixed = snapshot.get("fixed_assignments", {})
     return {
         trip_id: trip
         for trip_id, trip in snapshot["trips"].items()
-        if trip_issue(snapshot, trip) is None
+        if trip_issue(snapshot, trip, fixed=fixed.get(trip["order"]) == trip_id) is None
     }
