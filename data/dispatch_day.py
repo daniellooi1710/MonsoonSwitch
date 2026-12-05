@@ -4,6 +4,8 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
+from .appointments import build_direct_trip
+
 
 def _read(name):
     return json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
@@ -60,36 +62,42 @@ def direct_trip(snapshot, key, truck, bay, start):
     rate = slot["cartons_per_minute"]
     if rate <= 0:
         return None
-    depart = start + slot["base_minutes"] + (sum(order["sku"].values()) + rate - 1) // rate
-    arrive = depart + lane["minutes"]
-    service_end = arrive + snapshot["service_minutes"]
-    tariff = snapshot["tariff_rm"]
-    return {
-        "order": key, "truck": truck, "driver": vehicle["driver"], "slot": bay, "hub": hub,
-        "start": start, "depart": depart, "arrive": arrive, "service_end": service_end,
-        "end": service_end + lane["minutes"], "distance_km": lane["km"],
-        "incremental_costs": {"transport": 2 * lane["km"] * tariff["per_km"],
-                              "manpower": tariff["manpower"], "loading": tariff["loading"]},
-    }
+    row = build_direct_trip(key, order, truck, vehicle["driver"], bay, slot, start, lane,
+                            order.get("service_minutes", snapshot["service_minutes"]), snapshot["tariff_rm"])
+    if row["site_arrival"] == row["arrive"]:
+        # Keep previously saved opening snapshot digests and approved trip rows compatible.
+        del row["site_arrival"]
+    return row
 
 
-def refresh_dispatch_day(source):
-    """Reprice and regenerate open candidates after a hypothetical input edit."""
-    snap = deepcopy(source)
+def dispatch_trips(snap):
     trips = {}
-    for key, order in snap["orders"].items():
+    for key in snap["orders"]:
         fixed = snap["fixed_assignments"].get(key)
         if fixed:
+            approved = snap.get("approval_records", {}).get(key)
+            if fixed not in snap["trips"] or (approved and (
+                fixed != approved["trip_id"] or snap["trips"][fixed] != approved["trip"]
+            )):
+                raise ValueError(f"Approved trip {fixed} for {key} is missing or changed")
             trips[fixed] = snap["trips"][fixed]
             continue
-        order["finance"] = price_order(snap, order)
         for truck in snap["fleet"]:
             for bay, slot in snap["availability"]["slot"].items():
                 for start in slot["appointments"]:
                     trip = direct_trip(snap, key, truck, bay, start)
                     if trip is not None:
                         trips[f"{key}-{bay}-{truck}-{start}"] = trip
-    snap["trips"] = trips
+    return trips
+
+
+def refresh_dispatch_day(source):
+    """Reprice and regenerate open candidates after a hypothetical input edit."""
+    snap = deepcopy(source)
+    for key, order in snap["orders"].items():
+        if key not in snap["fixed_assignments"]:
+            order["finance"] = price_order(snap, order)
+    snap["trips"] = dispatch_trips(snap)
     return snap
 
 
@@ -97,8 +105,6 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
     """Materialise a scripted checkpoint. At an approval minute default to its preview."""
     snap = opening_dispatch_day()
     snap.update(minute=minute, events=[], fixed_assignments={}, approval_records={}, history={}, trips={},
-    snap = _read("dispatch_day.json")
-    snap.update(minute=minute, events=[], fixed_assignments={}, history={}, trips={},
                 operations=[], replenishments=[], original_assignments={})
     snap["orders"] = {
         key: {**snap["customers"][row["customer"]], **row, "late_allowed": False}
@@ -113,7 +119,6 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
             raise ValueError(f"Conflicting event {event['id']}")
         by_id[event["id"]] = event
     for event in sorted(by_id.values(), key=lambda e: e["reported_minute"]):
-    for event in sorted(script, key=lambda e: e["reported_minute"]):
         if event["reported_minute"] > minute:
             continue
         kind = event["kind"]
@@ -153,10 +158,6 @@ def dispatch_day_snapshot(minute=480, *, actions=None, after_approval=False):
                   ("servicing", trip["arrive"]), ("delivered", trip["service_end"])]
         for status, since in phases:
             if since <= minute:
-        phases = [("approved", None), ("loading", trip["start"]), ("in_transit", trip["depart"]),
-                  ("servicing", trip["arrive"]), ("delivered", trip["service_end"])]
-        for status, since in phases:
-            if since is None or since <= minute:
                 snap["history"][key] = {"status": status, "trip_id": trip_id, "minute": since}
     return snap
 
@@ -172,10 +173,10 @@ def operation_issue(snapshot, trip):
     closed = False
     for event in bay_events:
         if event["effective_minute"] > start and closed:
-            return "bay closed during loading"
+            return f"bay {trip['slot']} unavailable during loading"
         closed = event["kind"] == "bay_closed"
     if closed:
-        return "bay closed during loading"
+        return f"bay {trip['slot']} unavailable during loading"
     if any(e["kind"] == "truck_delay" and e["truck"] == trip["truck"]
            and e["effective_minute"] <= start < e["available_minute"] for e in snapshot["operations"]):
         return "truck unavailable for new loads"

@@ -22,26 +22,16 @@ For the seeded demo, use `load_scenario("smoke")` or `load_scenario("main")`. Ap
 
 ### Dispatch-day appointments
 
-Workflow or verification can materialise direct trips with `snapshot = data.prepare_appointments(source)`. Apply events and edits to an isolated copy of the order book, then materialise once per version. The returned snapshot includes orders released by its minute. Retain the complete order book for future releases. Both planners accept the same snapshot and policy. The legacy micro, smoke and main trip tables still work directly.
+Load the released cohort with `data.load_scenario("dispatch_day", minute=518)`. After editing quantities, lane times, tariffs or handling rates in a copy, call `data.refresh_dispatch_day(source)`. Give both planners the same returned snapshot and policy. The live dashboard uses `SharedDispatch("dispatch_day")` to apply events, advance the clock and retain approved bookings.
 
-| Source field | Meaning |
-| --- | --- |
-| `appointments[bay]` | List of local loading-start minutes. Each bay's existing `availability.slot` entry supplies its hub, shift, base loading minutes and cartons per minute. To slow the depot, update the handling rates of its bays. |
-| `fleet[truck]` | `hub` and paired `driver`, plus existing carton, gram and millilitre limits. Truck and driver shifts cover loading through return. |
-| `travel[hub][customer]` | One allowed direct lane with one-way integer `km` and `minutes`, used on each leg. |
-| `tariffs` | Integer `rm_per_km`, `driver_rm_per_trip` and `loading_rm_per_trip`. |
-| `orders[id]` | Existing SKU quantities, original `sla`, inclusive receiving `window`, `late_allowed`, independent `mandatory` flag, late fee and finance terms. Add `release_minute` and `service_minutes`. Supply the order's updated finance terms together with quantity edits. |
-| `unavailability` | Known physical outages with `kind` (`truck`, `driver` or `slot`), `resource`, inclusive `start` and exclusive `end`. Keep an unconfirmed repair open through the planning horizon. |
-| `replenishments`, `reservations`, `fixed_assignments` | Use dated confirmed SKU receipts, gross opening stock, external bookings such as LOCK and the exact approved trip ID per cohort order. Carry each commitment in one place. |
-
-Materialisation gives each trip a content-derived ID. Its row includes the order, resources, SKU load, itinerary and itemised operating charges. Changes to quantity, lane, service or tariff produce new open-trip rows. Pass the previous trip table when carrying approvals. The planner retains started itineraries and quotes, reserves their stock and occupied intervals once, and raises a review error for a physical outage crossing a commitment. The error identifies affected later appointments on the resource. A stale open-trip table raises an error asking the caller to refresh it.
+The worked fixture stores loading appointments and handling rates under `availability["slot"][bay]`, paired drivers under `fleet[truck]`, one-way distances and minutes under `lanes[hub][customer]`, and integer charges under `tariff_rm`. Each trip ID identifies an order, bay, truck and loading appointment. The plan's snapshot version binds that ID to the itinerary, quantities and price checked for that version. Early arrivals wait until the receiving window opens and continue to occupy the truck and driver until return.
 
 ```python
 from checker import check_plan, greedy_plan
 from solver import optimise
-from tests.dispatch_day_inputs import dispatch_source  # test-only checkpoint
+from data import load_scenario
 
-snapshot = dispatch_source(606)
+snapshot = load_scenario("dispatch_day", minute=606)
 policy = "mandatory_first"
 greedy = greedy_plan(snapshot, policy)
 plan = optimise(snapshot, policy)
@@ -51,22 +41,22 @@ trip = snapshot["trips"][row["trip_id"]]
 print(trip["truck"], trip["arrive"], row["ledger"]["penalty"])  # BT1 626 6
 ```
 
-For each order, use `previous_trip_id` and `trip_id` to compare arrangements. Join the chosen ID to the same snapshot for `order`, `hub`, `truck`, `driver`, `slot`, `start`, `depart`, `site_arrival`, `arrive` (start of service), `service_end` and `end` (return). The projected itemised ledger is `plan["orders"][order_id]["ledger"]`. Unassigned rows carry a null trip ID, `mandatory_on_time_miss` and candidate-specific `reasons`. For example, `resource_contention` identifies the resource, minute, occupying order or booking, and release time. `insufficient_stock` identifies the hub, SKU, shortage minute and unconfirmed receipt estimates. An `ineligible` entry gives the trip ID and the source rule that rejected it.
+For each order, use `previous_trip_id` and `trip_id` to compare arrangements. Join the chosen ID to the same snapshot for `order`, `hub`, `truck`, `driver`, `slot`, `start`, `depart`, `arrive` (start of service), optional `site_arrival` (when the truck waits), `service_end` and `end` (return). The projected itemised ledger is `plan["orders"][order_id]["ledger"]`. Unassigned rows carry a null trip ID, `mandatory_on_time_miss` and candidate-specific `reasons`. For example, `resource_contention` identifies the resource, minute, occupying order or booking, and release time. `insufficient_stock` identifies the hub, SKU, shortage minute and unconfirmed receipt estimates. An `ineligible` entry gives the trip ID and the source rule that rejected it.
 
-These results came from the test-only dispatch-day checkpoints. Both planners passed the independent checker at each checkpoint.
+These results came from the production dispatch-day checkpoints. Both planners passed the independent checker at each checkpoint.
 
 | Snapshot | Chosen trip ID | Truck / driver / bay | Load / depart / service / return | Projected order loss |
 | --- | --- | --- | --- | ---: |
-| 518 | SUP-AT1-A1-520-a4d65b2bdbfe5de9 | AT1 / AD1 / A1 | 520 / 527 / 539 / 555 | RM36 |
+| 518 | SUP-A1-AT1-520 | AT1 / AD1 / A1 | 520 / 527 / 539 / 555 | RM36 |
 | 606 | SUP, same approved trip | AT1 / AD1 / A1 | 520 / 527 / 539 / 555 | RM36 |
-| 606 | G1-BT1-B1-610-c0491aa0cabba88d | BT1 / BD1 / B1 | 610 / 616 / 626 / 640 | RM38 |
-| 606 | G2-BT1-B1-650-d0e26b7734a654e5 | BT1 / BD1 / B1 | 650 / 655 / 665 / 679 | RM32 |
+| 606 | G1-B1-BT1-610 | BT1 / BD1 / B1 | 610 / 616 / 626 / 640 | RM38 |
+| 606 | G2-B1-BT1-650 | BT1 / BD1 / B1 | 650 / 655 / 665 / 679 | RM32 |
 
 At 518, SUP occupies A1 at 520 and A2 is closed. MEAL has RM108 of projected lost margin. B lacks confirmed MILK, so G1 is deferred with RM48 at risk. Cohort loss is RM192. At 606, G1 keeps its original SLA of 580 and incurs the agreed RM6 late fee. BT1 returns before G2 loads. Cohort loss is RM214 including SUP, with RM178 attributable to open decisions. Both plans report LOCK's committed RM18 separately. These are forecasts for approval. Workflow owns recognition at delivery or cancellation.
 
 `plan["planning"]` includes the snapshot digest, mandatory misses, incremental loss, changed assignments, extra trips, limited order IDs and each solve stage's incumbent and lower bound. Status `optimal` means all objective stages were proven. Status `feasible` means an independently checked incumbent is available, with incomplete proof. A solve without an incumbent raises `RuntimeError` and produces no approvable plan. The shared appointment path evaluates every supplied direct appointment and paired truck with a five-second default solve budget.
 
-Verification's production fixture, event overlays and greedy/checker integration remain a team handoff. This branch supplies the generic appointment interface and a test-only worked example. Run the planner checks with `.\.venv\Scripts\python.exe -m pytest -q solver tests/test_solver_integration.py tests/test_dispatch_day_planner.py` and the integrated suite with `.\.venv\Scripts\python.exe -m pytest -q`.
+Run the planner checks with `.\.venv\Scripts\python.exe -m pytest -q solver tests/test_solver_integration.py tests/test_dispatch_day_planner.py` and the integrated suite with `.\.venv\Scripts\python.exe -m pytest -q`.
 
 ### Workflow and dashboard handoff
 

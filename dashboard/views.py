@@ -2,7 +2,8 @@
 
 import streamlit as st
 
-from data.finance import order_ledger
+from data.finance import execution_ledger, order_ledger
+from workflow.day_events import DaySnapshot
 from workflow.models import Replenishment
 
 
@@ -45,9 +46,10 @@ def preview_panel(run):
         for order in run.history[-1].snapshot.orders:
             key = order.order_id
             old_id, new_id = before.get(key), after.get(key)
-            inputs = run.source["orders"][key]
-            old_lines = order_ledger(inputs, run.source["trips"].get(old_id))
-            new_lines = order_ledger(inputs, run.source["trips"].get(new_id))
+            old_source = run.source_for(run.history[-1].snapshot)
+            new_source = run.source_for(preview.snapshot)
+            old_lines = order_ledger(old_source["orders"][key], old_source["trips"].get(old_id))
+            new_lines = order_ledger(new_source["orders"][key], new_source["trips"].get(new_id))
             if old_id != new_id or old_lines != new_lines:
                 rows.append({"Order": key, "Before": old_id or "Unassigned", "After": new_id or "Unassigned",
                              "Loss before": money(old_lines["loss"]), "Loss after": money(new_lines["loss"])})
@@ -62,18 +64,22 @@ def preview_panel(run):
                     st.dataframe(lines, hide_index=True)
         else:
             st.info("The CP-SAT assignments and projected loss per order are unchanged.")
-    impact = preview.impact
-    st.caption(f"Eligible trips {impact['eligible_before']} → {impact['eligible_after']} · "
-               f"Approvals at risk: {', '.join(impact['approvals_at_risk']) or 'none'}")
+    before, after = run.history[-1].snapshot, preview.snapshot
+    kept = {a.order_id for a in after.fixed_approvals}
+    at_risk = [a.order_id for a in before.fixed_approvals if a.order_id not in kept]
+    st.caption(f"Eligible trips {len(before.trips)} → {len(after.trips)} · Approvals at risk: {', '.join(at_risk) or 'none'}")
 
 
 def trip_row(key, trip, status):
     return {"Order / booking": key, "Status": status, "Depot": trip["hub"], "Truck": trip["truck"],
             "Driver": trip["driver"], "Bay": trip["slot"], "Load": clock(trip["start"]),
-            "Departure": clock(trip["depart"]), "Arrival": clock(trip["arrive"]), "Return": clock(trip["end"])}
+            "Departure": clock(trip["depart"]), "Arrival": clock(trip.get("site_arrival", trip.get("arrive"))),
+            "Service": clock(trip.get("arrive")), "Return": clock(trip["end"])}
 
 
 def board(run, review, plan):
+    source = run.source_for(review.snapshot)
+    day = isinstance(review.snapshot, DaySnapshot)
     choices = plan_choices(plan)
     fixed = {a.order_id: a.trip_id for a in review.snapshot.fixed_approvals}
     rows = []
@@ -81,9 +87,13 @@ def board(run, review, plan):
         key = order.order_id
         trip_id = choices.get(key, fixed.get(key))
         if trip_id:
-            rows.append(trip_row(key, run.source["trips"][trip_id], "Approved" if fixed.get(key) == trip_id else "Proposed"))
+            status = "Proposed"
+            if fixed.get(key) == trip_id:
+                status = review.snapshot.order_states[key]["status"].capitalize() if day else "Approved"
+            rows.append(trip_row(key, source["trips"][trip_id], status))
         else:
-            rows.append({"Order / booking": key, "Status": "Unassigned" if plan else "Awaiting plan"})
+            status = review.snapshot.order_states[key]["status"].capitalize() if day else "Unassigned" if plan else "Awaiting plan"
+            rows.append({"Order / booking": key, "Status": status})
     rows.sort(key=lambda r: (r.get("Truck", "~"), r.get("Load", "")))
     table = st.dataframe(rows, hide_index=True, on_select="rerun", selection_mode="single-row",
                          key=f"board_{review.snapshot.version}_{plan.plan_id if plan else 'none'}")
@@ -102,22 +112,27 @@ def board(run, review, plan):
     if review.notices:
         with st.expander("Driver and customer notice drafts"):
             st.dataframe([n.model_dump() for n in review.notices], hide_index=True)
+    if day:
+        st.write("External commitments")
+        st.dataframe([trip_row(k, t, t["status"].capitalize()) for k, t in review.snapshot.commitments.items()],
+                     hide_index=True)
 
 
 def orders_panel(run, review, plan):
+    source = run.source_for(review.snapshot)
     orders = {o.order_id: o for o in review.snapshot.orders}
     query = st.text_input("Find order or customer", key="order_search").strip().casefold()
     matches = [k for k in orders if query in k.casefold() or
-               query in str(run.source["orders"][k].get("customer", "")).casefold()]
+               query in str(source["orders"][k].get("customer", "")).casefold()]
     if not matches:
         st.info("No orders match this search.")
         return
     key = st.selectbox("Inspect order", matches, key="inspected_order")
     order = orders[key]
-    inputs = run.source["orders"][key]
+    inputs = source["orders"][key]
     customer = inputs.get("customer")
     if customer:
-        related = [k for k in orders if run.source["orders"][k].get("customer") == customer]
+        related = [k for k in orders if source["orders"][k].get("customer") == customer]
         st.write(f"Customer {customer} · Orders {', '.join(related)}")
     st.write(f"Original SLA {clock(order.sla_minute)} · Receiving "
              f"{clock(order.receiving_start_minute)}–{clock(order.receiving_end_minute)} · "
@@ -133,8 +148,20 @@ def orders_panel(run, review, plan):
                       for t in review.blockers[plan.plan_id, key]], hide_index=True)
     if plan:
         st.write("Projected order ledger")
-        ledger = order_ledger(inputs, run.source["trips"].get(plan_choices(plan).get(key)))
+        ledger = order_ledger(inputs, source["trips"].get(plan_choices(plan).get(key)))
         st.table([{"Line": k.replace("_", " "), "Amount": money(v)} for k, v in ledger.items() if k != "outcome"])
+    if isinstance(review.snapshot, DaySnapshot):
+        state = review.snapshot.order_states[key]
+        st.write(f"Order status · {state['status']}")
+        if state["realised_rm"]:
+            st.table([{"Realised line": k.replace("_", " "), "Amount": money(v)} for k, v in state["realised_rm"].items()])
+        if plan and plan.decision_evidence.get(key):
+            with st.expander("Decision evidence"):
+                st.json(plan.decision_evidence[key])
+        st.write("Order history")
+        st.dataframe([{"Time": clock(e["minute"]), "Event": e["kind"], "Reason": e.get("reason", "")}
+                      for e in review.snapshot.history if e["order_id"] == key], hide_index=True)
+        return
     history = []
     for record in run.history:
         snap = record.snapshot
@@ -158,7 +185,8 @@ def orders_panel(run, review, plan):
 
 
 def depot_panel(run, review):
-    source, snap = run.source, review.snapshot
+    snap = review.snapshot
+    source = run.source_for(snap)
     hub = st.selectbox("Depot", list(snap.access_state))
     access = snap.access_state[hub]
     st.write(f"Inbound {'open' if access.inbound else 'closed'} · Outbound {'open' if access.outbound else 'closed'}")
@@ -182,6 +210,9 @@ def depot_panel(run, review):
         on_hand = opening + received - loaded
         stock.append({"SKU": sku, "On hand": on_hand, "Reserved for later loads": reserved,
                       "Available now": max(0, on_hand - reserved)})
+    if isinstance(snap, DaySnapshot):
+        stock = [{"SKU": sku, "On hand": r["on_hand"], "Reserved for later loads": r["reserved"],
+                  "Available now": r["available"]} for sku, r in snap.inventory[hub].items()]
     st.dataframe(stock, hide_index=True)
     incoming = [{"SKU": r["sku"], "Cartons": r["quantity"], "Due": clock(r["minute"]),
                  "Status": "Confirmed" if r["confirmed"] else "Estimate"} for r in arrivals
@@ -193,21 +224,42 @@ def depot_panel(run, review):
         k for k, t in bookings if t["slot"] == bay and t["start"] <= snap.current_minute < t["depart"]
     ) or "—"} for bay, slot in source["availability"]["slot"].items() if slot["hub"] == hub]
     st.write("Bay calendar")
+    if isinstance(snap, DaySnapshot):
+        for bay in bays:
+            bay["Status"] = "Open" if snap.bay_open[bay["Bay"]] else "Closed"
     st.dataframe(bays, hide_index=True)
 
 
 def finance_panel(run, review, plan):
+    snap = review.snapshot
+    source = run.source_for(snap)
+    if isinstance(snap, DaySnapshot):
+        st.subheader("Realised finance")
+        outcomes = execution_ledger(snap.planning_source)
+        revenue, contribution, charges = st.columns(3)
+        revenue.metric("Earned revenue", money(snap.realised_rm["earned_revenue"]))
+        contribution.metric("Order contribution", money(snap.realised_rm["order_contribution"]))
+        charges.metric("Trip charges", money(snap.realised_rm["trip_charges"]))
+        counts = outcomes["counts"]
+        st.caption(f"{counts.get('on_time', 0)} delivered on time · {counts.get('late', 0)} delivered late · "
+                   f"{counts.get('cancelled', 0)} cancelled")
+        rows = []
+        for key, state in snap.order_states.items():
+            outcome = outcomes["orders"][key]
+            rows.append({"Order": key, "Status": outcome["status"], "Service": clock(outcome["service_minute"]),
+                         **{line.replace("_", " "): money(state["realised_rm"].get(line, 0)) for line in snap.realised_rm}})
+        st.dataframe(rows, hide_index=True)
     if plan:
         assignments = plan_choices(plan)
         rows = []
         for order in review.snapshot.orders:
             key = order.order_id
-            ledger = order_ledger(run.source["orders"][key], run.source["trips"].get(assignments.get(key)))
+            ledger = order_ledger(source["orders"][key], source["trips"].get(assignments.get(key)))
             rows.append({"Order": key, **{k: money(v) if k != "outcome" else v for k, v in ledger.items()}})
         st.write("Projected amounts by order")
         st.dataframe(rows, hide_index=True)
         if plan.ledger_rm:
             st.table([{k: money(v) for k, v in plan.ledger_rm.items() if k != "committed"}])
     st.write("External commitments")
-    st.dataframe([{**trip_row(k, run.source["reservations"][k], "Committed"), "Committed cost": money(v)}
+    st.dataframe([{**trip_row(k, source["reservations"][k], "Committed"), "Committed cost": money(v)}
                   for k, v in review.snapshot.committed_costs_rm.items()], hide_index=True)

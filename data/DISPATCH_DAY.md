@@ -40,4 +40,4 @@ The local run reached OPTIMAL on all three seeds. Timings include the planner ca
 
 ## Team integration
 
-Daniel can consume the four checkpoints directly through `solver.optimise(source)`. Wenxinn can use the event script and approval examples to implement persistent transitions, versioned edits and lifecycle playback. The checkpoint builder is a deterministic data fixture. The live workflow owns confirmation and actual event timestamps. The dashboard can render the checked plan and the execution ledger from the same released-order snapshot once the workflow exposes the new dataset.
+The dashboard and both planners use the production fixture. Compare fixture checkpoints through `solver.optimise(source)` and `checker.greedy_plan(source)`. For live approvals, receipt evidence, execution and historical views, use `workflow.SharedDispatch("dispatch_day")`. The dashboard rehearsal follows those public workflow calls. [Dashboard rehearsal](../docs/demo.md#play-the-dispatch-day)

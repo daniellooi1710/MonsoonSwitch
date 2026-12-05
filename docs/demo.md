@@ -25,4 +25,19 @@ Select **main** for 36 orders or **smoke** for ten. In **Orders**, search by cus
 
 Select **Change inputs** and try a customer window, vehicle delay or confirmed stock receipt. Preview shows both checked forecasts and the affected order/trip rows. **Confirm change** records the reviewed change. To record a seeded depot closure at 08:20, select **Depot access**, A, minute 500, both directions, and supply the report evidence.
 
-The four-order SUP/MEAL/G1/G2 execution rehearsal requires the dispatch-day fixture and versioned execution workflow. Its target RM1,032 earned revenue and RM254 contribution are acceptance figures for that scenario. Use the three supported runs for the demonstrations above.
+## Play the dispatch day
+
+Select **dispatch_day**. Use **Minute of day → Advance clock** to move forward. At each reported change, open **Change inputs → Reported change**, choose the report, then **Preview change → Confirm change**. The clock advances deliveries already approved. A report needs dispatcher confirmation to change the plan.
+
+| Minute (MYT) | Action | What to check |
+| --- | --- | --- |
+| 480 (08:00) | Open Dispatch board. | Three released orders and the separate LOCK booking. Both plans project RM100 loss. |
+| 500 / 515 | Confirm `close-a2`, then `withdraw-milk`. | SUP keeps the early bay. MEAL loses its slot. G1 lacks confirmed milk. |
+| 518 (08:38) | Approve CP-SAT plan. | Only SUP is assigned. Projected loss is RM192. |
+| 527 / 551 | Open Finance at each minute. | SUP accrues RM36 at dispatch and earns RM600 at service completion. MEAL closes with RM108 foregone margin. |
+| 565 / 600 | Preview, discard, then confirm `grocer-consent` at 565. Confirm `receive-milk` at 600. | G1 keeps its original SLA. The receipt makes 12 cartons of MILK available. |
+| 606 (10:06) | Approve CP-SAT plan. | G1 and G2 use BT1 at 610 and 650. Service starts at 626 and 665. |
+| 620 (10:20) | Confirm `restore-a2`. View recorded minute 565, then return to live. | G1 is dispatched and G2 is approved at 620. The earlier view has no G2 and zero available MILK. |
+| 700 (11:40) | Open Finance and inspect the four orders. | Two on time, one late and one cancelled. Earned revenue RM1,032, trip charges RM100, late fee RM6, contribution RM254. LOCK's RM18 is separate. |
+
+Run the same rehearsal through the Streamlit widgets with `.\.venv\Scripts\python.exe -m pytest -q tests/test_dispatcher.py::test_dispatch_day_dashboard_rehearsal_through_close`.

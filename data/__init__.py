@@ -8,7 +8,10 @@ from typing import NotRequired, TypedDict
 
 from .seeded import DEFAULT_SEED, generate_scenario
 from .appointments import appointment_issue, prepare_appointments, require_current_appointments, unavailable_period
-from .dispatch_day import dispatch_day_snapshot, dispatch_day_script, refresh_dispatch_day, operation_issue
+from .dispatch_day import (
+    direct_trip, dispatch_day_alternative, dispatch_day_snapshot, dispatch_day_script, dispatch_trips,
+    refresh_dispatch_day, operation_issue,
+)
 
 
 class OrderResult(TypedDict):
@@ -26,6 +29,7 @@ class PlanResult(TypedDict):
     total_cost: int
     ledger: NotRequired[dict[str, int]]
     planning: NotRequired[dict]
+    snapshot_version: NotRequired[str]
 
 
 def load_scenario(
@@ -174,7 +178,8 @@ def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None
         expected = booking["trip"] if booking else direct_trip(
             snapshot, trip["order"], trip["truck"], trip["slot"], trip["start"]
         )
-        if expected is None or any(trip.get(k) != v for k, v in expected.items()):
+        if (expected is None or any(trip.get(k) != v for k, v in expected.items())
+                or trip.get("site_arrival", trip["arrive"]) != expected.get("site_arrival", expected["arrive"])):
             return "stale appointment, route, timing or tariff"
     return None
 
@@ -183,6 +188,12 @@ def eligible_candidates(snapshot: dict) -> dict:
     """Include valid fixed bookings alongside trips available for new assignments."""
     if "appointments" in snapshot:
         require_current_appointments(snapshot)
+    elif snapshot.get("name") == "dispatch_day":
+        fixed = snapshot.get("fixed_assignments", {})
+        open_trips = {k: row for k, row in snapshot["trips"].items() if row["order"] not in fixed}
+        expected = dispatch_trips(snapshot)
+        if open_trips != {k: row for k, row in expected.items() if row["order"] not in fixed}:
+            raise ValueError("Refresh the shared trip table with data.refresh_dispatch_day")
     fixed = snapshot.get("fixed_assignments", {})
     return {
         trip_id: trip

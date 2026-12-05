@@ -3,10 +3,9 @@ from copy import deepcopy
 import pytest
 
 from checker import check_plan, greedy_plan
-from data import prepare_appointments, snapshot_version
+from data import dispatch_day_script, dispatch_day_snapshot, refresh_dispatch_day, snapshot_version
 from solver import optimise
 from solver.contracts import PlanningPolicy
-from tests.dispatch_day_inputs import dispatch_source
 
 
 def compare(source):
@@ -27,7 +26,7 @@ def selected(source, plan):
     (518, {"SUP": 539}), (606, {"SUP": 539, "G1": 626, "G2": 665}),
 ])
 def test_checked_dispatch_checkpoints(minute, expected):
-    source = dispatch_source(minute)
+    source = dispatch_day_snapshot(minute)
     original = deepcopy(source)
     greedy, plan = compare(source)
     for checked in greedy, plan:
@@ -57,7 +56,9 @@ def test_checked_dispatch_checkpoints(minute, expected):
 
 @pytest.mark.parametrize(("minute", "consent", "receipt"), [(565, True, False), (606, False, True)])
 def test_receipt_and_consent_are_independent(minute, consent, receipt):
-    source = dispatch_source(minute, consent=consent, receipt=receipt)
+    events = [e for e in dispatch_day_script() if (consent or e["kind"] != "consent")
+              and (receipt or e["id"] != "receive-milk")]
+    source = dispatch_day_snapshot(minute, actions=events)
     for plan in compare(source):
         row = plan["orders"]["G1"]
         assert row["trip_id"] is None
@@ -65,14 +66,14 @@ def test_receipt_and_consent_are_independent(minute, consent, receipt):
 
 
 def test_isolated_bay_and_truck_outages():
-    closure = dispatch_source(500)
-    closure["unavailability"].append({"kind": "slot", "resource": "A1", "start": 500, "end": 551})
+    closure = dispatch_day_snapshot(500)
+    closure["unavailability"] = [{"kind": "slot", "resource": "A1", "start": 500, "end": 551}]
     greedy, plan = compare(closure)
     assert all(not p["orders"]["SUP"]["trip_id"] for p in (greedy, plan))
     assert plan["orders"]["SUP"]["mandatory_on_time_miss"] and plan["planning"]["mandatory_on_time_misses"] == 1
     assert plan["orders"]["SUP"]["ledger"]["penalty"] == 120
-    delay = dispatch_source(605)
-    delay["unavailability"].append({"kind": "truck", "resource": "BT1", "start": 605, "end": 640})
+    delay = dispatch_day_snapshot(605)
+    delay["unavailability"] = [{"kind": "truck", "resource": "BT1", "start": 605, "end": 640}]
     greedy, plan = compare(delay)
     for p in greedy, plan:
         assert p["orders"]["G1"]["trip_id"] is None
@@ -84,7 +85,7 @@ def test_isolated_bay_and_truck_outages():
     ("max_cartons", 11, "carton"), ("max_grams", 11999, "weight"), ("max_millilitres", 11999, "volume"),
 ])
 def test_payload_independent_of_bay_handling(field, limit, reason):
-    source = dispatch_source(500)
+    source = dispatch_day_snapshot(500)
     for truck in ("AT1", "AT2"):
         source["fleet"][truck][field] = limit
     _, plan = compare(source)
@@ -94,19 +95,19 @@ def test_payload_independent_of_bay_handling(field, limit, reason):
 
 
 def test_refresh_handling_service_and_tariff_against_the_same_source():
-    source = dispatch_source(500)
+    source = dispatch_day_snapshot(500)
     source["orders"]["SUP"]["window"][1] = 545
-    original = prepare_appointments(source)
+    original = refresh_dispatch_day(source)
     assert all("SUP" in selected(original, p) for p in compare(original))
     edited = deepcopy(original)
     slot = edited["availability"]["slot"]["A1"]
     slot["cartons_per_minute"] = 1
     edited["orders"]["MEAL"]["service_minutes"] = 12
-    edited["tariffs"]["driver_rm_per_trip"] = 9
+    edited["tariff_rm"]["manpower"] = 9
     for planner in (greedy_plan, optimise):
-        with pytest.raises(ValueError, match="prepare_appointments"):
+        with pytest.raises(ValueError, match="refresh_dispatch_day"):
             planner(edited)
-    source = prepare_appointments(edited)
+    source = refresh_dispatch_day(edited)
     for plan in compare(source):
         assert plan["orders"]["SUP"]["trip_id"] is None
         meal = selected(source, plan)["MEAL"]
@@ -122,13 +123,14 @@ def test_refresh_handling_service_and_tariff_against_the_same_source():
 
 
 def test_changed_quantity_and_tightly_sequenced_trips():
-    edited = dispatch_source(606)
+    # Change the actual receipt event before materialising the checkpoint.
+    events = dispatch_day_script()
+    next(e for e in events if e["id"] == "receive-milk")["quantity"] = 13
+    edited = dispatch_day_snapshot(606, actions=events)
     order = edited["orders"]["G1"]
     order["sku"]["MILK"] = 9
-    order["finance"].update(gross_revenue=324, avoidable_cogs=216)
-    edited["replenishments"][0]["quantity"] = 13
-    edited["appointments"]["B1"] = [610, 641]
-    source = prepare_appointments(edited)
+    edited["availability"]["slot"]["B1"]["appointments"] = [610, 641]
+    source = refresh_dispatch_day(edited)
     for plan in compare(source):
         trips = selected(source, plan)
         assert (trips["G1"]["depart"], trips["G1"]["end"]) == (617, 641)
@@ -136,14 +138,23 @@ def test_changed_quantity_and_tightly_sequenced_trips():
         assert trips["G2"]["site_arrival"] < trips["G2"]["arrive"] == 660
 
 
+def test_old_plan_cannot_approve_a_retimed_trip_at_the_same_price():
+    original = dispatch_day_snapshot(518)
+    edited = deepcopy(original)
+    edited["lanes"]["A"]["supermarket"]["minutes"] += 1
+    updated = refresh_dispatch_day(edited)
+    for plan in compare(original):
+        assert "Plan belongs to a different snapshot" in check_plan(updated, plan)
+
+
 @pytest.mark.parametrize("minute", [612, 620, 680])
 def test_approved_sequence_survives_loading_transit_and_return(minute):
-    source = dispatch_source(606)
+    source = dispatch_day_snapshot(606)
     approved = optimise(source)
     booked = selected(source, approved)
     source["minute"] = minute
     source["fixed_assignments"] = {key: approved["orders"][key]["trip_id"] for key in booked}
-    source = prepare_appointments(source)
+    source = refresh_dispatch_day(source)
     for _ in range(2):
         plan = optimise(source)
         assert check_plan(source, plan) == []
@@ -151,21 +162,21 @@ def test_approved_sequence_survives_loading_transit_and_return(minute):
         assert plan["ledger"] == approved["ledger"]
         assert plan["planning"]["incremental_loss_rm"] == plan["orders"]["MEAL"]["cost"]
     if minute == 620:
-        source["unavailability"].append({"kind": "truck", "resource": "BT1", "start": 620, "end": 660})
+        source["unavailability"] = [{"kind": "truck", "resource": "BT1", "start": 620, "end": 660}]
         with pytest.raises(ValueError, match=r"review required for G1: truck BT1.*G2"):
             optimise(source)
         assert selected(source, approved) == booked
 
 
 def test_frozen_quote_and_route_cannot_be_rewritten_after_dispatch():
-    source = dispatch_source(606)
+    source = dispatch_day_snapshot(606)
     plan = optimise(source)
     source["trips"][source["fixed_assignments"]["SUP"]]["end"] += 1
-    assert any("approved trip itinerary" in issue for issue in check_plan(source, plan))
+    assert any("started booking differs" in issue for issue in check_plan(source, plan))
     with pytest.raises(ValueError, match="missing or changed"):
         optimise(source)
 
 
 def test_no_incumbent_has_no_approvable_plan():
     with pytest.raises(RuntimeError, match="without a plan"):
-        optimise(dispatch_source(518), PlanningPolicy(time_limit_seconds=0))
+        optimise(dispatch_day_snapshot(518), PlanningPolicy(time_limit_seconds=0))

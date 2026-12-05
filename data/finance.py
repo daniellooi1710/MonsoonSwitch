@@ -49,6 +49,29 @@ def order_ledger(order: dict, trip: dict | None) -> dict[str, str | int]:
     }
 
 
+def realised_amounts(order, trip, status, *, incurred_trip_rm=0):
+    """Return cumulative actuals for one order at its recorded lifecycle stage."""
+    finance = order["finance"]
+    revenue = cogs = fee = charges = foregone = 0
+    if status in ("dispatched", "in_transit", "servicing", "delivered"):
+        charges = sum(integer_rm(cost) for cost in trip["incremental_costs"].values())
+        if status == "delivered":
+            revenue = integer_rm(finance["gross_revenue"])
+            cogs = integer_rm(finance["avoidable_cogs"])
+            fee = integer_rm(order["late_cost"]) if trip["arrive"] > order["sla"] else 0
+    elif status == "cancelled":
+        foregone = integer_rm(finance["gross_revenue"]) - integer_rm(finance["avoidable_cogs"])
+        fee = integer_rm(finance["missed_penalty"])
+        charges = integer_rm(incurred_trip_rm)
+    elif status not in ("pending", "released", "approved", "loading", "deferred"):
+        raise ValueError(f"Unknown execution status: {status}")
+    return {
+        "earned_revenue": revenue, "avoidable_cost": cogs, "gross_margin": revenue - cogs,
+        "trip_charges": charges, "actual_penalty": fee, "foregone_margin": foregone,
+        "order_contribution": revenue - cogs - charges - fee,
+    }
+
+
 def execution_ledger(snapshot: dict) -> dict:
     """Value confirmed order states once per released order, as of this snapshot.
 
@@ -63,36 +86,22 @@ def execution_ledger(snapshot: dict) -> dict:
         status = record.get("status", "pending")
         if record.get("minute") is not None and record["minute"] > snapshot["minute"]:
             raise ValueError(f"Future execution record for {key}")
-        finance = order["finance"]
-        revenue = cogs = fee = charges = foregone = 0
+        trip = None
         service = None
-        if status in ("in_transit", "servicing", "delivered"):
+        if status in ("dispatched", "in_transit", "servicing", "delivered"):
             trip_id = record["trip_id"]
             trip = snapshot["trips"][trip_id]
             if trip["order"] != key or trip_id != snapshot["fixed_assignments"].get(key):
                 raise ValueError(f"Execution does not match the approved trip for {key}")
             if snapshot["minute"] < trip["depart"]:
                 raise ValueError(f"Premature dispatch for {key}")
-            charges = sum(integer_rm(cost) for cost in trip["incremental_costs"].values())
             if status == "delivered":
-                if record["minute"] < trip["service_end"]:
+                if record.get("minute", snapshot["minute"]) < trip["service_end"]:
                     raise ValueError(f"Premature delivery for {key}")
                 service = trip["arrive"]
-                status = "late" if service > order["sla"] else "on_time"
-                revenue = integer_rm(finance["gross_revenue"])
-                cogs = integer_rm(finance["avoidable_cogs"])
-                fee = integer_rm(order["late_cost"]) if status == "late" else 0
-        elif status == "cancelled":
-            foregone = integer_rm(finance["gross_revenue"]) - integer_rm(finance["avoidable_cogs"])
-            fee = integer_rm(finance["missed_penalty"])
-            charges = integer_rm(record.get("incurred_trip_rm", 0))
-        elif status not in ("pending", "approved", "loading", "deferred"):
-            raise ValueError(f"Unknown execution status for {key}: {status}")
-        amounts = {
-            "earned_revenue": revenue, "avoidable_cost": cogs, "gross_margin": revenue - cogs,
-            "trip_charges": charges, "actual_penalty": fee, "foregone_margin": foregone,
-            "order_contribution": revenue - cogs - charges - fee,
-        }
+        amounts = realised_amounts(order, trip, status, incurred_trip_rm=record.get("incurred_trip_rm", 0))
+        if status == "delivered":
+            status = "late" if service > order["sla"] else "on_time"
         rows[key] = {"status": status, "service_minute": service, **amounts}
         counts[status] = counts.get(status, 0) + 1
         for field, amount in amounts.items():

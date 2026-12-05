@@ -6,7 +6,7 @@ from copy import deepcopy
 import checker
 from data import refresh_dispatch_day, trip_issue, unavailable_period
 from data.dispatch_day import price_order
-from data.finance import order_ledger
+from data.finance import order_ledger, realised_amounts
 from .day_events import (
     BayStatus, CustomerConsent, DepotStatus, NewOrder, OrderQuantity, ProcessingRate, Receipt, ResourceDelay, TravelTime,
 )
@@ -171,10 +171,23 @@ def resource_periods(run):
 def planning_source(run):
     source = {**run["source"], "minute": run["minute"], "fixed_assignments": {},
               "trips": run["source"]["trips"].copy(), "unavailability": resource_periods(run)}
+    # Rebuild receipt evidence from the same applied events used for stock.
+    # This also supplies the evidence when replaying older saved versions.
+    receipts = [
+        dict(id=e["event_id"], kind="receipt", reported_minute=e["reported_minute"],
+             effective_minute=e["change"]["arrival_minute"], confirmed=e["confirmed"],
+             **{k: e["change"][k] for k in ("receipt_id", "quantity", "hub", "sku")})
+        for e in run["events"] if e["applied"] and e["change"]["kind"] == "receipt"
+    ]
+    receipt_events = {e["id"] for e in receipts}
+    source["operations"] = [e for e in source["operations"] if e["id"] not in receipt_events] + receipts
+    source["approval_records"] = {}
     for key, state in run["orders"].items():
         if state["trip_id"] is not None:
             source["fixed_assignments"][key] = state["trip_id"]
             source["trips"][state["trip_id"]] = state["trip"]
+            source["approval_records"][key] = {"trip_id": state["trip_id"], "trip": deepcopy(state["trip"]),
+                                               "sku": dict(source["orders"][key]["sku"])}
     source["history"] = {key: {"status": state["status"], "trip_id": state["trip_id"]}
                          for key, state in run["orders"].items()}
     return refresh_dispatch_day(source)
@@ -226,14 +239,10 @@ def review_bookings(run, event, make_plan):
             pending["fixed_assignments"][key] = trip_id
 
 
-def realised(ledger):
-    revenue, margin = ledger["fulfilled_revenue"], ledger["fulfilled_margin"]
-    charges = ledger["transport"] + ledger["manpower"] + ledger["loading"]
-    return {
-        "earned_revenue": revenue, "avoidable_cost": revenue - margin, "gross_margin": margin,
-        "trip_charges": charges, "actual_fee": ledger["penalty"], "foregone_margin": ledger["lost_margin"],
-        "order_contribution": margin - charges - ledger["penalty"] - ledger["admin"],
-    }
+def realised(order, state):
+    amounts = realised_amounts(order, state["trip"], state["status"])
+    amounts["actual_fee"] = amounts.pop("actual_penalty")
+    return amounts
 
 
 def trip_stages(trip):
@@ -259,12 +268,13 @@ def tick(run):
                 state["executed"].append(stage)
                 if stage != "returned":
                     state["status"] = stage
+                if stage in ("dispatched", "delivered"):
+                    state["realised_rm"] = realised(order, state)
                 if stage == "delivered":
-                    state["realised_rm"] = realised(order_ledger(order, trip))
                     state["projected_rm"] = None
                 record(run, stage, f"{stage}:{state['trip_id']}", key, trip_id=state["trip_id"],
                        approval_version=state["approval_version"],
-                       **({"realised_rm": state["realised_rm"]} if stage == "delivered" else {}))
+                       **({"realised_rm": state["realised_rm"]} if stage in ("dispatched", "delivered") else {}))
         elif state["status"] not in FINAL and minute > order["window"][1]:
             ledger = order_ledger(order, None)
             outcome = ledger["outcome"]
@@ -272,7 +282,7 @@ def tick(run):
                 continue
             state["status"] = outcome
             if outcome == "cancelled":
-                state["realised_rm"] = realised(ledger)
+                state["realised_rm"] = realised(order, state)
                 state["projected_rm"] = None
             else:
                 state["projected_rm"] = ledger
