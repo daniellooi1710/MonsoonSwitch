@@ -1,5 +1,49 @@
 # Recovery planner handoff
 
+## Flood comparison for Story and Manual
+
+Pin the checked opening plan once per run. Pass the same opening snapshot and plan to every comparison. This example reproduces the seed-2026 flood at 08:20.
+
+```python
+from checker import greedy_plan
+from data import access_scenario, load_scenario
+from solver import compare_strategies
+
+opening = load_scenario("main", seed=2026)
+opening_plan = greedy_plan(opening)
+closed = access_scenario(opening, {"minute": 500, "hub": "A", "access": "closed"})
+report = compare_strategies(closed, opening_snapshot=opening, opening_plan=opening_plan)
+print(report["cp_sat_minus_greedy"]["delta_rm"])
+print(report["strategies"]["cp_sat"]["orders"]["O30"]["reasons"])
+```
+
+An excerpt from the returned `cp_sat_minus_greedy` object gives both consumers the totals and the orders behind them.
+
+```json
+{
+  "delta_rm": {"revenue": 66, "order_contribution": -2, "modelled_loss": -17},
+  "service_changed_order_ids": ["O30", "O31"],
+  "changed_orders": {
+    "O30": {"customer_id": "C06", "greedy_trip_id": "B-O30", "cp_sat_trip_id": null,
+            "delta_rm": {"revenue": -780, "order_contribution": -420, "modelled_loss": 74}},
+    "O31": {"customer_id": "C07", "greedy_trip_id": null, "cp_sat_trip_id": "B-O31",
+            "delta_rm": {"revenue": 846, "order_contribution": 418, "modelled_loss": -91}}
+  }
+}
+```
+
+Both strategies serve 16 orders and meet every mandatory promise. Truck and driver B0 can take one load at B-bay0 at minute 855. Greedy sends O30 and reaches service at minute 897. CP-SAT keeps O31 and reaches service at minute 874. Deferring O30 adds RM74 of loss compared with serving it. Serving O31 saves RM91 compared with deferring it. Together those decisions reduce modelled loss by RM17, while projected order contribution falls by RM2.
+
+| Read from the report | Meaning |
+| --- | --- |
+| `opening`, `strategies.greedy`, `strategies.cp_sat` | Each has a plan ID, source digest, scheduled count and `forecast_rm`. A valid strategy retains the native checker-compatible `orders`, `reservation_ids`, `ledger` and `total_cost`. `delta_from_opening_rm` uses the pinned opening forecast. |
+| `orders[order_id]` in a strategy | `opening`, `previously_approved` and `proposed` contain the trip ID, depot, truck, driver, bay and times. A missing arrangement is null. `start`, `depart`, `site_arrival`, `arrive`, `service_end` and `end` are loading, departure, site arrival, service start, service completion and return, in local minutes. Unknown service completion is null. |
+| Order impact | Each row has its original promise, expected outcome, itemised ledger when priced, forecast and change from opening. A newly released order has a null opening delta. `reasons` name rejected trips, blocking resources and competing orders. `locked` identifies a current approval. Pass `previous_snapshot` to show a superseded approval from that checkpoint. |
+| Financial scope | Revenue is the value of orders forecast to be fulfilled. Contribution deducts avoidable goods cost, trip charges, penalties and admin. Modelled loss sums the verification ledger's loss components, including foregone margin. External commitments are reported separately in `ledger.committed`. `actuals` comes from the shared execution ledger when history is recorded. A planning-only fixture returns `actuals_status="unavailable"` and null actuals. |
+| Policy and status | Under `mandatory_first`, preferred plans minimise mandatory on-time misses first and then modelled loss. Equal scores return both plan IDs. `financial_tie` covers all three known money metrics. `service_changed_order_ids` names orders that gain or lose service. `check_status` must be `valid` for both strategies to compare them. A failed strategy has an error and null plan ID, and the pairwise comparison is null. CP-SAT reports `optimal` or `feasible` for a checked incumbent. Greedy reports `heuristic`. |
+
+For integration, retain the report with the workflow checkpoint. Passing `workflow_version=checkpoint.version` reproduces the dispatch-day store's plan IDs for the same source, policy, strategy and selections. The fixture workflow allocates its own approval IDs. Bind those to the exact checked selections and use the workflow's existing approval guard. Reading this report never approves a plan or posts revenue.
+
 ## Shared planner and checker
 
 Use `solver.optimise(snapshot)` with a dictionary from `data.load_scenario`. It uses the shared candidate screen and integer-RM financial coefficients, then runs the solver's CP-SAT allocator. It returns the `data.PlanResult` shape accepted by `checker.check_plan`. The checker remains independent of the solver.
