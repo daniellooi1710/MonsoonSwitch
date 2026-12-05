@@ -1,6 +1,6 @@
-"""Provisional solver boundary until the project publishes shared contracts.
+"""Solver models for direct-trip generation and optimisation.
 
-Amounts are integer sen. Times are integer minutes after midnight.
+Amounts are integer RM. Times are integer minutes after midnight.
 Receiving windows include their endpoints. Resource windows are half-open.
 """
 
@@ -59,18 +59,18 @@ class TimeWindow:
 
 @dataclass(frozen=True)
 class OrderEconomics:
-    gross_revenue_sen: int
-    avoidable_cost_sen: int
-    retained_revenue_if_unscheduled_sen: int
-    retained_margin_if_unscheduled_sen: int
-    missed_penalty_sen: int = 0
-    reschedule_sen: int = 0
-    admin_sen: int = 0
-    spoilage_sen: int = 0
+    gross_revenue_rm: int
+    avoidable_cost_rm: int
+    retained_revenue_if_unscheduled_rm: int
+    retained_margin_if_unscheduled_rm: int
+    missed_penalty_rm: int = 0
+    reschedule_rm: int = 0
+    admin_rm: int = 0
+    spoilage_rm: int = 0
 
     @property
-    def margin_sen(self) -> int:
-        return self.gross_revenue_sen - self.avoidable_cost_sen
+    def margin_rm(self) -> int:
+        return self.gross_revenue_rm - self.avoidable_cost_rm
 
 
 @dataclass(frozen=True)
@@ -83,16 +83,16 @@ class Order:
     due_minute: int
     mandatory_on_time: bool
     permits_late: bool
-    late_charge_sen: int | None
-    unscheduled_cost_sen: int | None
+    late_charge_rm: int | None
+    unscheduled_cost_rm: int | None
     weight_g: int | None = None
     volume_ml: int | None = None
     unscheduled_action: Literal["hold", "proposed_reschedule", "cancellation"] = "hold"
     previous_trip_id: str | None = None
-    delivery_revenue_sen: int | None = None
-    delivery_margin_sen: int | None = None
-    deferred_revenue_sen: int | None = None
-    deferred_margin_sen: int | None = None
+    delivery_revenue_rm: int | None = None
+    delivery_margin_rm: int | None = None
+    deferred_revenue_rm: int | None = None
+    deferred_margin_rm: int | None = None
     economics: OrderEconomics | None = None
     service_minutes: int = 0
 
@@ -106,6 +106,13 @@ class Replenishment:
 
 
 @dataclass(frozen=True)
+class StockReservation:
+    sku: str
+    quantity: int
+    minute: int
+
+
+@dataclass(frozen=True)
 class Hub:
     usable: bool
     stock: Mapping[str, int]
@@ -116,7 +123,8 @@ class Hub:
     inbound_windows: tuple[TimeWindow, ...] | None = None
     base_loading_minutes: int = 0
     cartons_per_minute: int | None = None
-    loading_sen_per_carton: int = 0
+    loading_rm_per_carton: int = 0
+    stock_reservations: tuple[StockReservation, ...] = ()
 
     def loading_minutes(self, cartons: int) -> int:
         rate = self.cartons_per_minute
@@ -130,6 +138,9 @@ class Hub:
         return self.stock.get(sku, 0) + sum(
             item.quantity for item in self.replenishments
             if item.confirmed and item.sku == sku and item.minute <= minute
+        ) - sum(
+            item.quantity for item in self.stock_reservations
+            if item.sku == sku and item.minute <= minute
         )
 
 
@@ -143,7 +154,7 @@ class Route:
     outbound_minutes: int | None = None
     return_minutes: int | None = None
     round_trip_km: int | None = None
-    toll_sen: int = 0
+    toll_rm: int = 0
 
 
 @dataclass(frozen=True)
@@ -151,8 +162,8 @@ class Vehicle:
     capacity_cartons: int
     capacity_weight_g: int
     capacity_volume_ml: int
-    activation_sen: int
-    distance_sen_per_km: int
+    activation_rm: int
+    distance_rm_per_km: int
 
 
 @dataclass(frozen=True)
@@ -168,22 +179,22 @@ class DepartureSlot:
 class DirectTripInputs:
     slots: tuple[DepartureSlot, ...]
     vehicles: Mapping[str, Vehicle]
-    driver_sen_per_minute: Mapping[str, int]
+    driver_rm_per_minute: Mapping[str, int]
 
 
 @dataclass(frozen=True)
 class TripCharges:
-    activation_sen: int
-    distance_sen: int
-    toll_sen: int
-    driver_sen: int
-    loading_sen: int
-    overtime_premium_sen: int = 0
+    activation_rm: int
+    distance_rm: int
+    toll_rm: int
+    driver_rm: int
+    loading_rm: int
+    overtime_premium_rm: int = 0
 
     @property
-    def total_sen(self) -> int:
-        return (self.activation_sen + self.distance_sen + self.toll_sen +
-                self.driver_sen + self.loading_sen + self.overtime_premium_sen)
+    def total_rm(self) -> int:
+        return (self.activation_rm + self.distance_rm + self.toll_rm +
+                self.driver_rm + self.loading_rm + self.overtime_premium_rm)
 
 
 @dataclass(frozen=True)
@@ -200,7 +211,7 @@ class Trip:
     arrival: int
     return_minute: int
     capacity_units: int
-    trip_cost_sen: int | None
+    trip_cost_rm: int | None
     includes_late_charge: bool = False
     capacity_weight_g: int | None = None
     capacity_volume_ml: int | None = None
@@ -211,23 +222,23 @@ class Trip:
 
 @dataclass(frozen=True)
 class CostBreakdown:
-    trip_sen: int = 0
-    late_sen: int = 0
-    unscheduled_sen: int = 0
-    bundled_trip_and_late_sen: int = 0
+    trip_rm: int = 0
+    late_rm: int = 0
+    unscheduled_rm: int = 0
+    bundled_trip_and_late_rm: int = 0
     trip_items: TripCharges | None = None
-    missed_penalty_sen: int = 0
-    lost_contribution_sen: int = 0
-    reschedule_sen: int = 0
-    admin_sen: int = 0
-    spoilage_sen: int = 0
+    missed_penalty_rm: int = 0
+    lost_contribution_rm: int = 0
+    reschedule_rm: int = 0
+    admin_rm: int = 0
+    spoilage_rm: int = 0
 
     @property
-    def total_sen(self) -> int:
-        return (self.trip_sen + self.late_sen + self.unscheduled_sen + self.bundled_trip_and_late_sen +
-                self.missed_penalty_sen + self.lost_contribution_sen + self.reschedule_sen +
-                self.admin_sen + self.spoilage_sen +
-                (self.trip_items.total_sen if self.trip_items is not None else 0))
+    def total_rm(self) -> int:
+        return (self.trip_rm + self.late_rm + self.unscheduled_rm + self.bundled_trip_and_late_rm +
+                self.missed_penalty_rm + self.lost_contribution_rm + self.reschedule_rm +
+                self.admin_rm + self.spoilage_rm +
+                (self.trip_items.total_rm if self.trip_items is not None else 0))
 
 
 @dataclass(frozen=True)
@@ -242,8 +253,8 @@ class OrderDecision:
     reasons: tuple[Reason, ...] = ()
     late: bool | None = None
     unscheduled_action: str | None = None
-    expected_revenue_sen: int | None = None
-    expected_margin_sen: int | None = None
+    expected_revenue_rm: int | None = None
+    expected_margin_rm: int | None = None
     chosen_trip: Trip | None = None
     order_inputs: Order | None = None
 
@@ -265,7 +276,7 @@ class PlanningSnapshot:
     version: str = "unversioned"
     direct_trips: DirectTripInputs | None = None
     max_candidates_per_order: int | None = None
-    committed_cost_sen: int | None = None
+    committed_cost_rm: int | None = None
 
 
 Snapshot = PlanningSnapshot
@@ -305,8 +316,8 @@ class PlanResult:
     decisions: tuple[OrderDecision, ...]
     fixed_approvals: tuple[OrderDecision, ...]
     mandatory_on_time_misses: int | None
-    incremental_cost_sen: int | None
-    cohort_total_sen: int | None
+    incremental_cost_rm: int | None
+    cohort_total_rm: int | None
     solver_status: str
     snapshot_version: str
     stages: tuple[SolveStage, ...]
@@ -314,15 +325,15 @@ class PlanResult:
     on_time_count: int | None
     late_count: int | None
     unscheduled_count: int | None
-    expected_revenue_sen: int | None
-    expected_margin_sen: int | None
+    expected_revenue_rm: int | None
+    expected_margin_rm: int | None
     limited_order_ids: tuple[str, ...] = ()
-    committed_cost_sen: int | None = None
-    cohort_ledger_sen: Mapping[str, int] | None = None
+    committed_cost_rm: int | None = None
+    cohort_ledger_rm: Mapping[str, int] | None = None
     changed_assignments: int | None = None
     extra_trips: int | None = None
     plan_id: str = field(default_factory=lambda: str(uuid4()))
-    schema_version: str = "solver-preview/1"
+    schema_version: str = "solver-preview/2"
     simulated: bool = True
 
     @property

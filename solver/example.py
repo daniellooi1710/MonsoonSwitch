@@ -9,19 +9,8 @@ from .contracts import (
     Hub, Order, PlanningSnapshot,
     Route, RouteStatus, TimeWindow, Trip,
 )
+from .eligibility import residual_windows
 from .ledger import scheduled_decision
-
-
-def _residual_windows(shift, occupied):
-    start = shift.start
-    free = []
-    for interval in sorted(occupied, key=lambda window: window.start):
-        if start < interval.start:
-            free.append(TimeWindow(start, interval.start))
-        start = max(start, interval.end)
-    if start < shift.end:
-        free.append(TimeWindow(start, shift.end))
-    return tuple(free)
 
 
 def three_order_snapshot(scenario: str) -> PlanningSnapshot:
@@ -57,7 +46,7 @@ def three_order_snapshot(scenario: str) -> PlanningSnapshot:
             occupied[reservation[key]].append(TimeWindow(reservation["load_start"], end))
 
     def calendar(resource_ids):
-        return {key: _residual_windows(shift, occupied[key]) for key in resource_ids}
+        return {key: residual_windows(shift, occupied[key]) for key in resource_ids}
 
     hubs = {key: Hub(True, quantities) for key, quantities in stock.items()}
     hubs["A"] = Hub(

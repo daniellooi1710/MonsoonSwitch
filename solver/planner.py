@@ -25,7 +25,7 @@ def solve(
     snapshot: Snapshot, policy: PlanningPolicy = PlanningPolicy(), *,
     time_limit_seconds: float | None = None,
 ) -> PlanResult:
-    """Minimise mandatory misses, loss in sen, then changes and extra trips."""
+    """Minimise mandatory misses, loss in RM, then changes and extra trips."""
     started = monotonic()
     limit = policy.time_limit_seconds if time_limit_seconds is None else time_limit_seconds
     if not isfinite(limit) or limit < 0:
@@ -73,7 +73,7 @@ def solve(
         for selected, decision in choices[order.id]:
             if decision.mandatory_on_time_miss:
                 misses.append(selected)
-            costs.append(decision.costs.total_sen * selected)
+            costs.append(decision.costs.total_rm * selected)
             changed = order.previous_trip_id is not None and order.previous_trip_id != decision.trip_id
             extra = decision.trip_id is not None and decision.trip_id not in previous_trips
             tie_break.append((int(changed) * (len(orders) + 1) + int(extra)) * selected)
@@ -82,13 +82,14 @@ def solve(
         model.add_at_most_one(uses)
     for (hub_id, sku), draws in sku_draws.items():
         hub = snapshot.hubs[hub_id]
-        # A prefix constraint before each confirmed receipt prevents borrowing
-        # future stock. Between receipts, consumption can only increase.
-        for receipt in hub.replenishments:
-            if receipt.confirmed and receipt.sku == sku:
-                prior = sum(draw for minute, draw in draws if minute < receipt.minute)
-                model.add(prior <= hub.stock_at(sku, receipt.minute - 1))
-        model.add(sum(draw for _, draw in draws) <= hub.stock_at(sku, max(t for t, _ in draws)))
+        # Stock can drop at candidate loads or reserved draws. Check the
+        # worst consumption before each receipt and after the final load.
+        checkpoints = {max(minute for minute, _ in draws)}
+        checkpoints.update(r.minute - 1 for r in hub.replenishments if r.confirmed and r.sku == sku)
+        checkpoints.update(r.minute for r in hub.stock_reservations if r.sku == sku)
+        for checkpoint in sorted(checkpoints):
+            used = sum(draw for minute, draw in draws if minute <= checkpoint)
+            model.add(used <= hub.stock_at(sku, checkpoint))
     for intervals in resource_intervals.values():
         model.add_no_overlap(intervals)
 
@@ -106,7 +107,7 @@ def solve(
     objectives = []
     if policy.protect_mandatory_on_time:
         objectives.append(("mandatory_misses", sum(misses)))
-    objectives.extend([("incremental_loss_sen", sum(costs)), ("changes_and_extra_trips", sum(tie_break))])
+    objectives.extend([("incremental_loss_rm", sum(costs)), ("changes_and_extra_trips", sum(tie_break))])
     stages = []
     decisions = ()
     status = PlanStatus.NO_RESULT
@@ -148,7 +149,7 @@ def solve(
 
     usable = status != PlanStatus.NO_RESULT
     decisions = explain_skips(snapshot, decisions, choices, policy)
-    incremental_cost = sum(d.costs.total_sen for d in decisions) if usable else None
+    incremental_cost = sum(d.costs.total_rm for d in decisions) if usable else None
     all_decisions = fixed + decisions
     scheduled = [d for d in all_decisions if d.outcome == Outcome.SCHEDULED]
     known_times = usable and all(d.late is not None for d in scheduled)
@@ -162,8 +163,8 @@ def solve(
         decisions=all_decisions,
         fixed_approvals=fixed,
         mandatory_on_time_misses=sum(d.mandatory_on_time_miss for d in all_decisions) if usable else None,
-        incremental_cost_sen=incremental_cost,
-        cohort_total_sen=incremental_cost + sum(d.costs.total_sen for d in fixed) if usable else None,
+        incremental_cost_rm=incremental_cost,
+        cohort_total_rm=incremental_cost + sum(d.costs.total_rm for d in fixed) if usable else None,
         solver_status=stages[-1].status,
         snapshot_version=snapshot.version,
         stages=tuple(stages),
@@ -171,11 +172,11 @@ def solve(
         on_time_count=sum(d.late is False for d in scheduled) if known_times else None,
         late_count=sum(d.late is True for d in scheduled) if known_times else None,
         unscheduled_count=len(all_decisions) - len(scheduled) if usable else None,
-        expected_revenue_sen=cohort_sum(d.expected_revenue_sen for d in all_decisions),
-        expected_margin_sen=cohort_sum(d.expected_margin_sen for d in all_decisions),
+        expected_revenue_rm=cohort_sum(d.expected_revenue_rm for d in all_decisions),
+        expected_margin_rm=cohort_sum(d.expected_margin_rm for d in all_decisions),
         limited_order_ids=eligibility.limited_order_ids,
-        committed_cost_sen=snapshot.committed_cost_sen,
-        cohort_ledger_sen=cohort_ledger(all_decisions) if usable else None,
+        committed_cost_rm=snapshot.committed_cost_rm,
+        cohort_ledger_rm=cohort_ledger(all_decisions) if usable else None,
         changed_assignments=sum(orders[d.order_id].previous_trip_id is not None and
                                 orders[d.order_id].previous_trip_id != d.trip_id for d in decisions) if usable else None,
         extra_trips=sum(d.trip_id is not None and d.trip_id not in previous_trips for d in decisions) if usable else None,

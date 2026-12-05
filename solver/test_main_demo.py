@@ -16,9 +16,9 @@ def test_two_depot_scenarios(scenario):
     plan = solve(snapshot, time_limit_seconds=15)
     assert plan.status == PlanStatus.OPTIMAL
     assert len(plan.decisions) == len({d.order_id for d in plan.decisions}) == 32
-    assert plan.cohort_total_sen == sum(d.costs.total_sen for d in plan.decisions)
-    assert sum(plan.cohort_ledger_sen.values()) == plan.cohort_total_sen
-    assert plan.stages[1].lower_bound == plan.incremental_cost_sen
+    assert plan.cohort_total_rm == sum(d.costs.total_rm for d in plan.decisions)
+    assert sum(plan.cohort_ledger_rm.values()) == plan.cohort_total_rm
+    assert plan.stages[1].lower_bound == plan.incremental_cost_rm
     for d in plan.assignments:
         trip = d.chosen_trip
         route = snapshot.routes[trip.route_id]
@@ -52,15 +52,15 @@ def test_direct_generation_and_no_duplicate_trip_charge():
     [decision] = plan.assignments
     trip = decision.chosen_trip
     vehicle = snapshot.direct_trips.vehicles[trip.truck_id]
-    driver_rate = snapshot.direct_trips.driver_sen_per_minute[trip.driver_id]
+    driver_rate = snapshot.direct_trips.driver_rm_per_minute[trip.driver_id]
     assert trip.load_start == 570 - 5 - (order.load_units + 3) // 4
-    expected = (vehicle.activation_sen + route.round_trip_km * vehicle.distance_sen_per_km
-                + route.toll_sen + (trip.return_minute - trip.load_start) * driver_rate
-                + order.load_units * snapshot.hubs["A"].loading_sen_per_carton)
-    assert trip.trip_cost_sen == expected
-    assert decision.costs.trip_items.activation_sen == vehicle.activation_sen
-    assert decision.costs.total_sen == plan.cohort_total_sen == expected
-    assert plan.committed_cost_sen == 900
+    expected = (vehicle.activation_rm + route.round_trip_km * vehicle.distance_rm_per_km
+                + route.toll_rm + (trip.return_minute - trip.load_start) * driver_rate
+                + order.load_units * snapshot.hubs["A"].loading_rm_per_carton)
+    assert trip.trip_cost_rm == expected
+    assert decision.costs.trip_items.activation_rm == vehicle.activation_rm
+    assert decision.costs.total_rm == plan.cohort_total_rm == expected
+    assert plan.committed_cost_rm == 9
 
 
 @pytest.mark.parametrize("index", [0, 1])
@@ -70,14 +70,14 @@ def test_cancellation_and_deferral_use_only_lost_contribution(index):
     plan = solve(replace(snapshot, orders=(order,), direct_trips=None))
     [decision] = plan.skipped_orders
     ledger = order.economics
-    expected_loss = (ledger.gross_revenue_sen - ledger.avoidable_cost_sen
-                     - ledger.retained_margin_if_unscheduled_sen)
+    expected_loss = (ledger.gross_revenue_rm - ledger.avoidable_cost_rm
+                     - ledger.retained_margin_if_unscheduled_rm)
     assert decision.reasons == (Reason.NO_CANDIDATE,)
-    assert decision.costs.lost_contribution_sen == expected_loss
-    assert plan.expected_revenue_sen == ledger.retained_revenue_if_unscheduled_sen
-    assert plan.expected_margin_sen == ledger.retained_margin_if_unscheduled_sen
-    assert plan.incremental_cost_sen == (expected_loss + ledger.missed_penalty_sen +
-                                         ledger.reschedule_sen + ledger.admin_sen + ledger.spoilage_sen)
+    assert decision.costs.lost_contribution_rm == expected_loss
+    assert plan.expected_revenue_rm == ledger.retained_revenue_if_unscheduled_rm
+    assert plan.expected_margin_rm == ledger.retained_margin_if_unscheduled_rm
+    assert plan.incremental_cost_rm == (expected_loss + ledger.missed_penalty_rm +
+                                         ledger.reschedule_rm + ledger.admin_rm + ledger.spoilage_rm)
 
 
 def test_candidate_limit_does_not_report_global_proof_or_infeasibility():
@@ -87,7 +87,7 @@ def test_candidate_limit_does_not_report_global_proof_or_infeasibility():
     plan = solve(snapshot)
     assert plan.status == PlanStatus.FEASIBLE
     assert plan.limited_order_ids == ("U",)
-    assert plan.stages[1].lower_bound == plan.incremental_cost_sen == 7500
+    assert plan.stages[1].lower_bound == plan.incremental_cost_rm == 75
     assert plan.decisions[1].reasons == (Reason.RESOURCE_CONTENTION,)
 
 
@@ -120,5 +120,5 @@ def test_secondary_search_after_unproven_primary_reports_conditional_result(monk
     assert plan.status == PlanStatus.FEASIBLE
     assert plan.stages[0].status == "FEASIBLE"
     assert plan.stages[0].incumbent_value == plan.mandatory_on_time_misses
-    assert plan.stages[1].objective == "incremental_loss_sen"
-    assert plan.incremental_cost_sen == 5300
+    assert plan.stages[1].objective == "incremental_loss_rm"
+    assert plan.incremental_cost_rm == 53

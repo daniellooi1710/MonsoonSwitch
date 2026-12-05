@@ -54,16 +54,16 @@ def direct_candidates(snapshot: PlanningSnapshot):
                 for truck, driver, bay in teams:
                     key = direct_trip_id(route_id, truck, driver, bay, slot.depart)
                     vehicle = inputs.vehicles.get(truck)
-                    if vehicle is None or driver not in inputs.driver_sen_per_minute:
+                    if vehicle is None or driver not in inputs.driver_rm_per_minute:
                         reason = Reason.CAPACITY_UNKNOWN if vehicle is None else Reason.COST_UNKNOWN
                         yield CandidateRejection(order.id, key, (reason,))
                         continue
                     charges = TripCharges(
-                        activation_sen=vehicle.activation_sen,
-                        distance_sen=route.round_trip_km * vehicle.distance_sen_per_km,
-                        toll_sen=route.toll_sen,
-                        driver_sen=(returned - load_start) * inputs.driver_sen_per_minute[driver],
-                        loading_sen=order.load_units * hub.loading_sen_per_carton,
+                        activation_rm=vehicle.activation_rm,
+                        distance_rm=route.round_trip_km * vehicle.distance_rm_per_km,
+                        toll_rm=route.toll_rm,
+                        driver_rm=(returned - load_start) * inputs.driver_rm_per_minute[driver],
+                        loading_rm=order.load_units * hub.loading_rm_per_carton,
                     )
                     yield Trip(
                         id=key,
@@ -73,7 +73,7 @@ def direct_candidates(snapshot: PlanningSnapshot):
                         return_minute=returned, capacity_units=vehicle.capacity_cartons,
                         capacity_weight_g=vehicle.capacity_weight_g,
                         capacity_volume_ml=vehicle.capacity_volume_ml,
-                        trip_cost_sen=charges.total_sen, charges=charges,
+                        trip_cost_rm=charges.total_rm, charges=charges,
                         site_arrival=site_arrival, service_end=service_end,
                     )
 
