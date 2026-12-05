@@ -109,3 +109,34 @@ def execution_ledger(snapshot: dict) -> dict:
     totals["committed_cost"] = committed_cost_rm(snapshot)
     return {"orders": rows, "totals": totals, "counts": counts,
             "external_commitments": {k: r["cost"] for k, r in snapshot["reservations"].items()}}
+
+
+def forecast_amounts(order: dict, trip: dict | None) -> dict[str, int]:
+    """Price one proposed outcome in whole RM, including missed fees and outcome admin."""
+    ledger = order_ledger(order, trip)
+    operating = ledger["transport"] + ledger["manpower"] + ledger["loading"]
+    return {
+        "revenue_rm": ledger["fulfilled_revenue"],
+        "contribution_rm": ledger["fulfilled_margin"] - operating - ledger["penalty"] - ledger["admin"],
+        "loss_rm": ledger["loss"],
+    }
+
+
+def story_order_finance(order, trip, actual):
+    """Split the projected close between recognised amounts and remaining forecast."""
+    terminal = actual["status"] in ("on_time", "late", "cancelled")
+    # A cancelled sale incurs its outcome admin cost once. Deferred costs stay forecast.
+    admin = integer_rm(order["finance"]["outcome_admin"]) if actual["status"] == "cancelled" else 0
+    earned = {
+        "revenue_rm": actual["earned_revenue"],
+        "contribution_rm": actual["order_contribution"] - admin,
+        "loss_rm": actual["trip_charges"] + actual["actual_penalty"] + admin + actual["foregone_margin"],
+    }
+    projected = earned.copy() if terminal else forecast_amounts(order, trip)
+    deferred = not terminal and trip is None and order["finance"]["unscheduled_outcome"] == "deferred"
+    return {
+        "earned_so_far": earned, "projected_close": projected,
+        "remaining_forecast": {k: projected[k] - value for k, value in earned.items()},
+        "realised_foregone_margin_rm": actual["foregone_margin"],
+        "deferred_margin_at_risk_rm": order_ledger(order, None)["lost_margin"] if deferred else 0,
+    }
