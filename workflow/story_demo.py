@@ -12,6 +12,8 @@ def trace_row(view):
     row = {key: view[key] for key in ("run_id", "step", "chapter", "minute", "snapshot_version",
                                       "recommended_plan_id", "approved_plan_ids", "agent_source", "finance")}
     row["fixed_trips"] = len(view["fixed_assignments"])
+    row["finance"] = {k: view["finance"][k] for k in
+                      ("earned_so_far", "remaining_forecast", "projected_close", "change_from_opening")}
     if view["chapter"] == "driver_report":
         investigation = view["investigation"]
         row.update(agent_status=investigation["agent_status"], evidence=view["feed"][-1],
@@ -50,7 +52,7 @@ def main():
             trace.append(row)
             print(f"{row['minute'] // 60:02}:{row['minute'] % 60:02} {row['chapter']} "
                   f"v{row['snapshot_version']} | {row['fixed_trips']} approved | "
-                  f"RM{row['finance']['earned']['revenue_rm']:,} earned")
+                  f"RM{row['finance']['earned_so_far']['revenue_rm']:,} earned")
             if "calls" in row:
                 print(f"  Investigation: {row['agent_source']} (model status: {row['agent_status']})")
             if view["done"]:

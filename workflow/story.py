@@ -6,13 +6,15 @@ from copy import deepcopy
 from dataclasses import asdict
 from threading import RLock
 
+from data.flood_story import closing_minute, story_snapshot
+
 from .day_execution import balances
 from .planning_tools import PlanningTools
 from .shared import FixtureDispatch
 from .store import StaleSnapshotError, WorkflowError
 from .story_agent import investigate
 from .story_execution import (
-    actuals, advance_day, apply_approvals, event_minutes, forecast, plan_view, projected_amounts, start_day,
+    advance_day, apply_approvals, chapter_finance, plan_view, projected_amounts, start_day,
 )
 from .story_feed import FLOOD_FEED, ordered_feed
 
@@ -74,7 +76,7 @@ class StoryRun:
         self._live, self._client = live, client
         snap = self._store.current_snapshot()
         self.run_id = snap.scenario_id
-        self._day = start_day(self._store._source, snap)
+        self._day = start_day(story_snapshot(snap.current_minute), snap)
         self._steps = [
             ("driver_report", report.reported_minute, report),
             ("closure_confirmed", closure.reported_minute, closure),
@@ -88,12 +90,13 @@ class StoryRun:
             ("recovery_approved", reopening.reported_minute, None),
         ])
         for minute in sorted({row["minute"] for row in self._day["source"]["replenishments"]
-                              if row["confirmed"] and row["minute"] > reopening.reported_minute}):
+                              if row["confirmed"] and row["minute"] > snap.current_minute}):
             self._steps.append(("stock_receipt", minute, None))
         afternoon = self._day["source"]["trips"]["B-O31"]["start"]
-        if afternoon > self._steps[-1][1]:
+        if afternoon > reopening.reported_minute:
             self._steps.append(("afternoon_dispatch", afternoon, None))
-        self._steps.append(("day_closed", None, None))
+        self._steps.sort(key=lambda step: step[1])
+        self._steps.append(("day_closed", closing_minute(self._day["source"]), None))
         self._comparison, self._selected = _checked_comparison(self._store)
         self._previous = self._selected
         self._opening = plan_view(self._selected, projected_amounts(self._selected.ledger_rm))
@@ -135,8 +138,6 @@ class StoryRun:
 
     def _advance(self, chapter, minute, message):
         prior = self._chapters[-1]
-        if minute is None:
-            minute = max(self._day["minute"], *event_minutes(self._day))
         snap = self._store.clock(minute)
         start = len(self._day["history"])
         advance_day(self._day, minute, snap.version)
@@ -180,7 +181,8 @@ class StoryRun:
 
     def _view(self, chapter, reason, feed, investigation, drafts, start):
         snap = self._store.current_snapshot()
-        ledger = actuals(self._day)
+        baseline = self._chapters[0]["finance"] if self._chapters else None
+        ledger, finance = chapter_finance(self._day, snap, feed, self._selected, baseline)
         strategies = {p.strategy: plan_view(p, self._opening) for p in
                       (self._comparison.greedy, self._comparison.optimized)}
         fixed = {a.order_id: a.trip_id for a in snap.fixed_approvals}
@@ -199,7 +201,7 @@ class StoryRun:
             "opening": self._opening, "comparison": strategies, "recommended_plan_id": self._selected.plan_id,
             "fixed_assignments": fixed, "approved_plan_ids": [b["approved_plan_id"] for b in drafts],
             "orders": source["orders"], "trips": source["trips"], "inventory": balances(self._day),
-            "draft_batches": drafts, "actuals": ledger, "finance": forecast(self._day, ledger, self._selected),
+            "draft_batches": drafts, "actuals": ledger, "finance": finance,
             "history": list(self._day["history"]), "events_this_step": self._day["history"][start:],
         }
 

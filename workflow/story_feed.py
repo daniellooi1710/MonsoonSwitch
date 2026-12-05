@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from agent import IncidentDraft
+from data.flood_story import story_messages
 
 
 @dataclass(frozen=True)
@@ -11,33 +12,23 @@ class FeedMessage:
     id: str
     source: str
     text: str
-    kind: Literal["question", "closure", "estimate", "reopening"]
+    kind: Literal["question", "confirmation", "estimate"]
     reported_minute: int
     effective_minute: int
+    hub: str
+    gates: tuple[str, ...]
+    access: Literal["open", "closed"] | None
 
     def access_draft(self, *, gate=None):
         if self.kind == "estimate":
             raise ValueError("An estimate cannot confirm access.")
-        return IncidentDraft(hub_id="A", gate_id=gate,
-                             event_type="reopening" if self.kind == "reopening" else "restriction",
+        return IncidentDraft(hub_id=self.hub, gate_id=gate,
+                             event_type="reopening" if self.access == "open" else "restriction",
                              access_direction="both", reported_minute=self.reported_minute,
                              effective_minute=self.effective_minute, evidence=self.text)
 
 
-FLOOD_FEED = (
-    FeedMessage("driver-a-east", "Driver at A-east",
-                "Air banjir dah naik di pintu timur Depot A. Lori tak boleh lalu sini. "
-                "Pintu barat saya tak pasti.", "question", 500, 500),
-    FeedMessage("depot-a-closure", "Depot A dispatcher",
-                "Disahkan, pintu timur dan barat Depot A ditutup. Lori tak boleh masuk atau keluar.",
-                "closure", 500, 500),
-    FeedMessage("depot-a-estimate", "Depot A dispatcher",
-                "Anggaran boleh buka semula pukul 10 pagi. Tunggu pengesahan depot.",
-                "estimate", 560, 600),
-    FeedMessage("depot-a-reopening", "Depot A dispatcher",
-                "Disahkan sekarang, kedua-dua pintu Depot A dibuka. Lori boleh masuk dan keluar.",
-                "reopening", 635, 635),
-)
+FLOOD_FEED = tuple(FeedMessage(**{**row, "gates": tuple(row["gates"])}) for row in story_messages(1439))
 
 
 def ordered_feed(messages):
@@ -48,8 +39,13 @@ def ordered_feed(messages):
             raise ValueError(f"Conflicting messages share ID {msg.id}.")
         by_id[msg.id] = msg
     rows = tuple(by_id.values())
-    if [row.kind for row in rows] != ["question", "closure", "estimate", "reopening"]:
+    if [(row.kind, row.access) for row in rows] != [
+        ("question", None), ("confirmation", "closed"), ("estimate", "open"), ("confirmation", "open"),
+    ]:
         raise ValueError("Expected a report, closure confirmation, estimate and verified reopening.")
+    if any(row.hub != "A" or set(row.gates) != ({"A-east"} if row.kind == "question" else {"A-east", "A-west"})
+           for row in rows):
+        raise ValueError("Story expects the A-east driver followed by depot-wide supervisor updates.")
     if any(type(t) is not int or not 0 <= t < 1440 for row in rows
            for t in (row.reported_minute, row.effective_minute)):
         raise ValueError("Feed times must be integer minutes within the operating day.")

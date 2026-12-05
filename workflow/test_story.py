@@ -74,11 +74,12 @@ def test_checked_plan_and_reopening(chapters):
         assert all(trip.startswith("B-") for trip in view["fixed_assignments"].values())
     assert chapters["awaiting_verification"]["minute"] == FLOOD_FEED[2].effective_minute
     verified, restored = chapters["reopening_verified"], chapters["recovery_approved"]
-    assert verified["fixed_assignments"] == kept and verified["minute"] == 635
+    assert verified["fixed_assignments"] == kept and verified["minute"] == 735
+    assert verified["finance"]["earned_so_far"] == {"revenue_rm": 5856, "contribution_rm": 2804, "loss_rm": 1943}
     assert all(all(gate.values()) for gate in verified["gate_access"]["A"].values())
     fixed = restored["fixed_assignments"]
-    assert kept.items() <= fixed.items() and len(fixed) == 28
-    assert verified["comparison"]["cp_sat"]["modelled_loss_rm"] == 2764
+    assert kept.items() <= fixed.items() and len(fixed) == 23
+    assert verified["comparison"]["cp_sat"]["modelled_loss_rm"] == 3526
     new_ids = fixed.keys() - kept.keys()
     notices = restored["draft_batches"][-1]["notices"]
     for key in new_ids:
@@ -87,8 +88,8 @@ def test_checked_plan_and_reopening(chapters):
 
 def test_final_actuals_reconcile_to_execution(chapters):
     final = chapters["day_closed"]
-    assert final["minute"] == max(event["minute"] for event in final["history"]) > 700
-    assert final["actuals"]["counts"] == {"on_time": 28, "deferred": 6, "cancelled": 2}
+    assert final["minute"] == 940 and 700 < max(event["minute"] for event in final["history"]) < final["minute"]
+    assert final["actuals"]["counts"] == {"on_time": 23, "deferred": 9, "cancelled": 4}
     fixed = final["fixed_assignments"]
     events = final["history"]
     for stage in ("approved", "loading", "dispatched", "servicing", "delivered", "returned"):
@@ -105,9 +106,11 @@ def test_final_actuals_reconcile_to_execution(chapters):
         for key in ("earned_revenue", "order_contribution", "actual_penalty", "foregone_margin"):
             assert totals[key] == sum(row[key] for row in view["actuals"]["orders"].values())
         assert totals["committed_cost"] == 29
-    assert final["finance"]["earned"] == {"revenue_rm": 18857, "contribution_rm": 9329}
-    assert final["finance"]["projected_close"] == final["finance"]["earned"]
-    assert final["finance"]["remaining_forecast"] == {"revenue_rm": 0, "contribution_rm": 0}
+    assert final["finance"]["earned_so_far"] == {"revenue_rm": 15765, "contribution_rm": 7672, "loss_rm": 2512}
+    assert final["finance"]["projected_close"] == {"revenue_rm": 15765, "contribution_rm": 7519, "loss_rm": 3526}
+    assert final["finance"]["remaining_forecast"] == {"revenue_rm": 0, "contribution_rm": -153, "loss_rm": 1014}
+    assert final["finance"]["realised_foregone_margin_rm"] == 1513
+    assert final["finance"]["deferred_margin_at_risk_rm"] == 861
 
 
 def test_concurrent_ticks_stale_approval_and_manual_isolation():

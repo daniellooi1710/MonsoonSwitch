@@ -2,18 +2,16 @@
 
 from copy import deepcopy
 
-from data.finance import execution_ledger, order_ledger
+from data import snapshot_version
+from data.finance import execution_ledger
+from data.flood_story import story_finance
 
 from .day_execution import record, release, tick, trip_stages
+from .shared import _data_plan
 
 
 def start_day(source, snapshot):
     source = deepcopy(source)
-    for order in source["orders"].values():
-        order.setdefault("release_minute", snapshot.current_minute)
-    for trip in source["trips"].values():
-        customer = source["orders"][trip["order"]]["customer"]
-        trip["service_end"] = trip["end"] - source["travel"][trip["hub"]][customer]["minutes"]
     for index, receipt in enumerate(source["replenishments"]):
         receipt.setdefault("id", f"receipt-{index}")
     day = {"source": source, "minute": snapshot.current_minute, "version": snapshot.version,
@@ -52,7 +50,7 @@ def advance_day(day, minute, version):
         tick(day)
 
 
-def actuals(day):
+def execution_source(day, snapshot, feed):
     fixed, history = {}, {}
     for key, state in day["orders"].items():
         if state["trip_id"]:
@@ -60,8 +58,11 @@ def actuals(day):
         history[key] = {"status": state["status"], "trip_id": state["trip_id"]}
         if state["status"] == "delivered":
             history[key]["minute"] = state["trip"]["service_end"]
-    return execution_ledger({**day["source"], "minute": day["minute"], "history": history,
-                             "fixed_assignments": fixed})
+    events = [{"hub": e.hub_id, "gate": e.draft.gate_id, "minute": e.effective_minute,
+               "access_direction": e.access_direction, "access": "open" if e.event_type == "reopening" else "closed"}
+              for e in snapshot.confirmed_events]
+    return {**day["source"], "minute": day["minute"], "history": history, "fixed_assignments": fixed,
+            "messages": feed, "events": events}
 
 
 def projected_amounts(ledger):
@@ -81,17 +82,9 @@ def plan_view(plan, opening):
             "unassigned": list(plan.skipped_order_ids), "ledger_rm": plan.ledger_rm}
 
 
-def forecast(day, actual, plan):
+def chapter_finance(day, snapshot, feed, plan, opening):
+    source = execution_source(day, snapshot, feed)
     trips = {a.order_id: a.trip_id for a in plan.assignments}
-    remaining = {"revenue_rm": 0, "contribution_rm": 0}
-    for key, order in day["source"]["orders"].items():
-        row = actual["orders"][key]
-        if row["status"] in ("on_time", "late", "cancelled", "deferred"):
-            continue
-        projection = projected_amounts(order_ledger(order, day["source"]["trips"].get(trips.get(key))))
-        remaining["revenue_rm"] += projection["revenue_rm"] - row["earned_revenue"]
-        remaining["contribution_rm"] += projection["contribution_rm"] - row["order_contribution"]
-    earned = {"revenue_rm": actual["totals"]["earned_revenue"],
-              "contribution_rm": actual["totals"]["order_contribution"]}
-    return {"earned": earned, "remaining_forecast": remaining,
-            "projected_close": {k: value + remaining[k] for k, value in earned.items()}}
+    selected = _data_plan(source, trips)
+    selected["snapshot_version"] = snapshot_version(source)
+    return execution_ledger(source), story_finance(source, selected, opening=opening)
