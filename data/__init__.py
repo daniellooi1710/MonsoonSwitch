@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import NotRequired, TypedDict
 
 from .seeded import DEFAULT_SEED, generate_scenario
+from .dispatch_day import dispatch_day_snapshot, dispatch_day_script, refresh_dispatch_day, operation_issue
 
 
 class OrderResult(TypedDict):
@@ -28,6 +29,8 @@ def load_scenario(
     """Load a fresh snapshot with access events known by the given minute."""
     if isinstance(name, int):
         minute, name = name, "micro"
+    if name == "dispatch_day":
+        return dispatch_day_snapshot(480 if minute is None else minute)
     if name in ("micro", None):
         snapshot = json.loads(Path(__file__).with_name("scenario.json").read_text(encoding="utf-8"))
     else:
@@ -74,6 +77,14 @@ def protect_mandatory(policy: str | dict | None) -> bool:
 def trip_issue(snapshot: dict, trip: dict, *, fixed: bool = False) -> str | None:
     """Check candidate constraints that do not depend on other selections."""
     order = snapshot["orders"][trip["order"]]
+    if order.get("release_minute", 0) > min(snapshot["minute"], trip["start"]):
+        return "order not released at planning or loading time"
+    if snapshot.get("history", {}).get(trip["order"], {}).get("status") == "cancelled":
+        return "order already cancelled"
+    if "operations" in snapshot:
+        issue = operation_issue(snapshot, trip)
+        if issue:
+            return issue
     if not trip["start"] < trip["depart"] <= trip["arrive"] < trip["end"]:
         return "invalid trip times"
     if not fixed and trip["start"] < snapshot["minute"]:
